@@ -551,6 +551,7 @@ function openSessionEditor(c,s,number){
   document.dispatchEvent(new CustomEvent('diagnostika:session-editor-opened',{
     detail:{client:c,session:s,number,dialog:dlg}
   }));
+  window.DiagnostikaSessionPaymentEditor?.enhanceDialog?.(dlg,c,s);
   initialSnapshot=snapshot();
   initialPlan=planInput.value;initialNotes=ta.value;
 }
