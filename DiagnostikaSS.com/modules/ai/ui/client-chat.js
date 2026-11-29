@@ -182,7 +182,7 @@
     let out='';for(const item of data?.output||[])for(const part of item?.content||[])if(part?.type==='output_text'&&part?.text)out+=part.text;return out.trim();
   }
   async function askAi(c,message){
-    const history=chatOf(c).slice(0,-1).slice(-16).map(m=>({role:m.role,text:m.text}));
+    const history=chatOf(c).slice(0,-1).slice(-8).map(m=>({role:m.role,text:String(m.text||'').slice(0,2000)}));
     let payload={accessKey:getAccessKey(),clientId:String(c.id||''),clientName:c.name||'',message,clientContext:buildContext(c),chatHistory:history};
     try{
       const prepare=window.DiagnostikaClientAIChatView?.preparePayload;

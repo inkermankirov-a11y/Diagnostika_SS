@@ -476,7 +476,11 @@ def admin_ai_finance(c,days):
     totals={k:sum(r[k] for r in rows) for k in ("requests","reported","input_tokens","output_tokens","cached_tokens")}
     costs=[r["estimated_usd"] for r in rows if r["reported"]]
     totals["estimated_usd"]=sum(costs) if costs and all(x is not None for x in costs) else None
-    return {"days":days,"timezone":"UTC","totals":totals,"items":rows,"provider_configured":bool(os.getenv("OPENAI_ADMIN_API_KEY"))}
+    tasks=[dict(x) for x in c.execute("""SELECT area AS task,model,sum(reported) AS reported,sum(input_tokens) AS input_tokens,
+        sum(output_tokens) AS output_tokens,sum(cached_tokens) AS cached_tokens FROM ai_token_metrics
+        WHERE day>=? AND day<=? GROUP BY area,model ORDER BY area,model""",(start,today.isoformat()))]
+    for row in tasks:row["estimated_usd"]=estimate(row)
+    return {"days":days,"timezone":"UTC","totals":totals,"items":rows,"tasks":tasks,"provider_configured":bool(os.getenv("OPENAI_ADMIN_API_KEY"))}
 
 def provider_ai_finance(days):
     key=os.getenv("OPENAI_ADMIN_API_KEY")
@@ -674,6 +678,21 @@ class AIGate:
             with self.condition:
                 self.active-=1; self.condition.notify_all()
 AI_GATE=AIGate()
+AI_INFLIGHT=set()
+AI_INFLIGHT_LOCK=threading.Lock()
+@contextmanager
+def ai_singleflight(user_id,area,raw):
+    try:
+        canonical=json.dumps(json.loads(raw),sort_keys=True,ensure_ascii=False,separators=(",",":")).encode()
+    except (ValueError,TypeError): canonical=raw
+    key=(user_id,area,hashlib.sha256(canonical).digest())
+    with AI_INFLIGHT_LOCK:
+        if key in AI_INFLIGHT:raise Error(409,"Этот запрос ИИ уже выполняется. Дождитесь результата. Лимит не списан.")
+        AI_INFLIGHT.add(key)
+    try:yield
+    finally:
+        with AI_INFLIGHT_LOCK:AI_INFLIGHT.discard(key)
+
 DUMMY=password_hash(secrets.token_hex(24))
 def allowed(key,limit,window):
     now=time.monotonic()
@@ -1366,7 +1385,7 @@ class Handler(BaseHTTPRequestHandler):
         with db() as c:
             u=self.user(c)
             if u["onboarding_required"]:raise Error(403,"Завершите настройку профиля")
-        with AI_GATE.slot():
+        with ai_singleflight(u["id"],area,raw), AI_GATE.slot():
             return self.ai_execute(area,endpoints[area],ct,raw)
     def ai_execute(self,area,endpoint,ct,raw):
         with db() as c:
@@ -1378,11 +1397,15 @@ class Handler(BaseHTTPRequestHandler):
             cap=limits["ai_daily"]; sub=limits["ai_"+area]
             if cap is not None and stat["total"]>=cap: raise Error(429,"Суточный лимит AI исчерпан. Обновление в 00:00 UTC.")
             if sub is not None and stat["areas"][area]>=sub: raise Error(429,"Лимит этого раздела исчерпан.")
+            task=area
             if ct.startswith("application/json"):
                 try:
                     data=json.loads(raw)
                     if not isinstance(data,dict): raise ValueError()
                 except ValueError: raise Error(400,"Некорректный JSON")
+                requested_task=data.get("aiTask")
+                if area=="session" and isinstance(requested_task,str) and requested_task in ("session-plan","session-summary","session-recommendations","session-review","session-chat"):
+                    task=requested_task
                 if not limits["ai_detailed"]:
                     for k in ("mode","responseMode","answerMode"):
                         if data.get(k) in ("deep","detailed","long","full"): raise Error(403,"Подробные ответы отключены")
@@ -1414,7 +1437,7 @@ class Handler(BaseHTTPRequestHandler):
                             c.execute("""INSERT INTO ai_token_metrics(user_id,day,area,model,reported,input_tokens,output_tokens,cached_tokens)
                               VALUES(?,?,?,?,1,?,?,?) ON CONFLICT(user_id,day,area,model) DO UPDATE SET
                               reported=reported+1,input_tokens=input_tokens+excluded.input_tokens,output_tokens=output_tokens+excluded.output_tokens,cached_tokens=cached_tokens+excluded.cached_tokens""",
-                              (u["id"],stat["day"],area,model,inp,out,cached))
+                              (u["id"],stat["day"],task,model,inp,out,cached))
                 except (KeyError,TypeError,ValueError,AttributeError,sqlite3.Error):pass
         return self.reply(code,parsed)
     def do_GET(self): self.run()

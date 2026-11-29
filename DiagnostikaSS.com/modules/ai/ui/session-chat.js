@@ -98,6 +98,7 @@
     if(data?.output_text)return String(data.output_text).trim();
     let out='';for(const item of data?.output||[])for(const part of item?.content||[])if(part?.type==='output_text'&&part?.text)out+=part.text;return out.trim();
   }
+  const responseCache=new Map();
   async function ask(c,s,dlg,number,message,onProgress=()=>{}){
     onProgress('Читаю вложения этой сессии…');
     const recommendationRequest=message.startsWith('Сформируй только рекомендации');
@@ -114,7 +115,7 @@
     const reviewRequest=message.includes('REVIEW_EPISODES_V1');
     const structuredRequest=message.includes('TOPICS:');
     if((structuredRequest||reviewRequest||(recommendationRequest&&!summaryOnly))&&!materials.texts.some(file=>String(file?.content||'').trim()))throw Error('Для формирования итогов загрузите непустую текстовую транскрибацию сессии. Итоги не изменены.');
-    const history=(structuredRequest||reviewRequest||recommendationRequest)?[]:sessionChat(s,c).slice(0,-1).slice(-12).map(m=>({role:m.role,text:m.text}));
+    const history=(structuredRequest||reviewRequest||recommendationRequest)?[]:sessionChat(s,c).slice(0,-1).slice(-12).map(m=>({role:m.role,text:clip(m.text,1500)}));
     const attachmentCount=materials.texts.length+materials.images.length;
     const ignoredCount=materials.skipped.length;
     onProgress(attachmentCount
@@ -140,6 +141,9 @@
       payload.clientContext.sessionAttachments.imageNames=[];
       if(summaryOnly){payload.clientContext.sessions[0].plan='';payload.clientContext.sessions[0].notes=clip(payload.clientContext.sessions[0].notes,1500);}
     }
+    const cacheable=structuredRequest||reviewRequest||recommendationRequest;
+    const cacheKey=cacheable?JSON.stringify(payload):null;
+    if(cacheable&&responseCache.has(cacheKey)){onProgress('Использован предыдущий ответ: материалы не изменились.');return responseCache.get(cacheKey);}
     const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),90000);
     try{
       onProgress('ИИ анализирует данные выбранной сессии…');
@@ -158,7 +162,10 @@
           :materials.texts.length
             ?'Учтены текстовые материалы этой сессии: '+materials.texts.length+'.'
             :'';
-      return {text,notice,materials,processedImages};
+      const answer={text,notice,materials,processedImages};
+      const validForCache=recommendationRequest?!/^EMPTY[.!\s]*$/i.test(text):structuredRequest?['TOPICS','WORK','OUTCOMES','UNFINISHED','NEXT','SHORT'].every(k=>new RegExp('^\\s*(?:#{1,6}\\s*)?(?:\\*\\*)?'+k+'(?:\\*\\*)?\\s*[:：]','im').test(text)):reviewRequest&&(/^NONE[.!\s]*$/i.test(text)||(/\n[ \t]*END[ \t]*$/i.test(text)&&['ERROR','EVIDENCE','IMPACT','ALTERNATIVE'].every(k=>new RegExp(k+'\\s*[:：]','i').test(text))));
+      if(cacheable&&validForCache){responseCache.set(cacheKey,answer);while(responseCache.size>8)responseCache.delete(responseCache.keys().next().value);}
+      return answer;
     }finally{clearTimeout(timer);}
   }
 
