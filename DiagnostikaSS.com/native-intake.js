@@ -89,7 +89,7 @@
       if(action==='close'){dialog.close();return;}
       if(action==='refresh'){inform('Проверяем анкеты…');await sync(true);return;}
       if(!link){inform('Персональная ссылка ещё не получена. Откройте раздел повторно.');return;}
-      if(action==='preview'){window.open('/intake-preview.html','_blank','noopener,noreferrer');return;}
+      if(action==='preview'){window.open(link.replace('#','?preview=1#'),'_blank','noopener,noreferrer');return;}
       try{
         await navigator.clipboard.writeText(action==='invite'?'Перед нашей встречей предлагаю заполнить небольшую анкету знакомства. Ваши ответы помогут мне заранее познакомиться с вашей ситуацией и подготовиться к консультации.\n\n'+link:link);
         inform(action==='invite'?'Приглашение скопировано.':'Ссылка скопирована.');
