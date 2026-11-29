@@ -163,7 +163,8 @@
             ?'Учтены текстовые материалы этой сессии: '+materials.texts.length+'.'
             :'';
       const answer={text,notice,materials,processedImages};
-      if(cacheable){responseCache.set(cacheKey,answer);while(responseCache.size>8)responseCache.delete(responseCache.keys().next().value);}
+      const validForCache=recommendationRequest?!/^EMPTY[.!\s]*$/i.test(text):structuredRequest?['TOPICS','WORK','OUTCOMES','UNFINISHED','NEXT','SHORT'].every(k=>new RegExp('^\\s*(?:#{1,6}\\s*)?(?:\\*\\*)?'+k+'(?:\\*\\*)?\\s*[:：]','im').test(text)):reviewRequest&&(/^NONE[.!\s]*$/i.test(text)||(/\n[ \t]*END[ \t]*$/i.test(text)&&['ERROR','EVIDENCE','IMPACT','ALTERNATIVE'].every(k=>new RegExp(k+'\\s*[:：]','i').test(text))));
+      if(cacheable&&validForCache){responseCache.set(cacheKey,answer);while(responseCache.size>8)responseCache.delete(responseCache.keys().next().value);}
       return answer;
     }finally{clearTimeout(timer);}
   }
