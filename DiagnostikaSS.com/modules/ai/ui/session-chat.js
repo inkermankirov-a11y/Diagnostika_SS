@@ -249,7 +249,34 @@
     dlg.dataset.sessionAiReady='1';dlg.dataset.sessionId=s.id;
     const number=sessionNumber(c,s);
     const box=document.createElement('section');box.className='session-ai-box';
-    box.innerHTML=`<div class="session-ai-head"><span class="session-ai-icon" aria-hidden="true"></span><div class="session-ai-head-text"><div class="session-ai-title">ИИ помощник по сессии</div><div class="session-ai-sub">Сессия №${esc(number)} · ${esc(c.name||'Клиент')}</div></div><button type="button" class="session-ai-expand" aria-pressed="false" title="Развернуть ИИ-помощник на весь экран">⛶ На весь экран</button><button type="button" class="session-ai-clear">Очистить</button></div><div class="session-ai-messages"></div><div class="session-ai-hints"><div class="session-ai-hints-title">Подсказки по этой сессии</div><div class="session-ai-hint-chips"><button type="button" data-session-hint="shortNotes">Короткие итоги → в заметки</button><button type="button" data-session-hint="summary">Итоги сессии</button><button type="button" data-session-hint="questions">Что уточнить</button><button type="button" data-session-hint="next">Следующие шаги</button><button type="button" data-session-hint="gaps">Что упущено</button></div></div><div class="session-ai-materials-note">Тексты этой сессии передаются ИИ. Обработка фото требует поддержки на сервере; её результат будет указан ниже. Материалы отправляются в подключённый ИИ-сервис.</div><div class="session-ai-tools"><div class="session-ai-mode"><button type="button" data-mode="short">Кратко</button><button type="button" data-mode="deep">Глубоко</button></div></div><div class="session-ai-compose"><input class="session-ai-input" type="text" placeholder="Спроси ИИ по этой сессии…"><button class="session-ai-send" type="button">➤</button></div><div class="session-ai-status"></div><button type="button" class="session-ai-to-notes" hidden>↑ К заметкам сессии</button>`;
+    box.innerHTML=`<div class="session-ai-head"><span class="session-ai-icon" aria-hidden="true"></span><div class="session-ai-head-text"><div class="session-ai-title">ИИ помощник по сессии</div><div class="session-ai-sub">Сессия №${esc(number)} · ${esc(c.name||'Клиент')}</div></div><button type="button" class="session-ai-expand" aria-pressed="false" title="Развернуть ИИ-помощник на весь экран">⛶ На весь экран</button><button type="button" class="session-ai-clear">Очистить</button></div><div class="session-ai-messages"></div><div class="session-ai-hints"><div class="session-ai-hints-title">Подсказки по этой сессии</div><div class="session-ai-hint-chips"><button type="button" data-session-hint="summary">Сформировать итоги сессии</button><button type="button" data-session-hint="questions">Что уточнить</button><button type="button" data-session-hint="next">Следующие шаги</button><button type="button" data-session-hint="gaps">Что упущено</button></div></div><div class="session-ai-materials-note">Тексты этой сессии передаются ИИ. Обработка фото требует поддержки на сервере; её результат будет указан ниже. Материалы отправляются в подключённый ИИ-сервис.</div><div class="session-ai-tools"><div class="session-ai-mode"><button type="button" data-mode="short">Кратко</button><button type="button" data-mode="deep">Глубоко</button></div></div><div class="session-ai-compose"><input class="session-ai-input" type="text" placeholder="Спроси ИИ по этой сессии…"><button class="session-ai-send" type="button">➤</button></div><div class="session-ai-status"></div><button type="button" class="session-ai-to-notes" hidden>↑ К заметкам сессии</button>`;
+    const results=document.createElement('section');
+    results.className='session-structured-results';
+    const heading=document.createElement('h3');heading.textContent='Итоги сессии';
+    const generate=document.createElement('button');generate.type='button';generate.textContent='Сформировать / обновить итоги';
+    const fields=[['topics','Основные темы','#2563eb','#eff6ff'],['work','Что было сделано','#7952b3','#f4f0fc'],['outcomes','Результаты сессии','#27834d','#edf7ef'],['unfinished','Незавершённая работа','#9a6018','#fff5e8'],['next','Дальнейшие шаги (рекомендации ИИ)','#168080','#eaf7f7'],['short','Краткие итоги для карточки','#526174','#f3f4f6']];
+    results.style.cssText='display:grid;gap:8px;margin:12px 0';
+    results.append(heading,generate);
+    const editors={};
+    const savedResults=s.aiSessionResults||{};
+    for(const [key,label,color,bg] of fields){
+      const block=document.createElement('label');block.style.cssText='display:grid;gap:6px;padding:10px;border-radius:8px;border-left:3px solid '+color+';background:'+bg;
+      const title=document.createElement('strong');title.textContent=label;title.style.color=color;
+      const edit=document.createElement('textarea');edit.rows=key==='short'?3:4;edit.value=String(key==='short'?(s.aiShortSummary||savedResults.short||''):(savedResults[key]||''));edit.style.cssText='width:100%;box-sizing:border-box;resize:vertical;color:#202020;background:transparent;border:1px solid transparent;font:inherit;line-height:1.5';
+      if(key==='short')edit.maxLength=520;
+      editors[key]=edit;block.append(title,edit);results.append(block);
+    }
+    const saveResultsButton=document.createElement('button');saveResultsButton.type='button';saveResultsButton.textContent='Сохранить итоги';results.append(saveResultsButton);
+    const resultsStatus=document.createElement('div');resultsStatus.setAttribute('role','status');results.append(resultsStatus);
+    const persistResults=values=>{
+      const service=window.DiagnostikaSessions?.moduleAware===true?window.DiagnostikaSessions:null;
+      const saved=service?.update?.(s.id,{aiSessionResults:values,aiShortSummary:values.short},{client:c,source:'session-ai-structured-results',render:false});
+      if(!saved)throw Error('Не удалось сохранить итоги сессии.');
+      resultsStatus.textContent='Итоги сохранены.';
+    };
+    saveResultsButton.onclick=()=>{try{persistResults(Object.fromEntries(fields.map(([key])=>[key,editors[key].value.trim()])));}catch(error){resultsStatus.textContent=error.message;}};
+    const notesHeading=card.querySelector('.session-notes-editor-title');if(notesHeading)notesHeading.textContent='ЛИЧНЫЕ ЗАМЕТКИ СПЕЦИАЛИСТА';
+    if(notesHeading)card.insertBefore(results,notesHeading);else card.insertBefore(results,actions);
     card.insertBefore(box,actions);
     updateSessionMode(box);renderSessionChat(box,c,s);
     const expandButton=box.querySelector('.session-ai-expand');
@@ -281,7 +308,7 @@
       questions:'Что уточнить',next:'Следующие шаги',gaps:'Что упущено'};
     const hintTexts={
       shortNotes:'Составь очень короткую памятку по проведённой сессии, пригодную для поля «Заметки по сессии». Ровно 3 строки: «Обсудили: ...», «Проведено: ...», «Результат: ...». ВСЁ вместе не более 400 символов. Не используй заголовки, Markdown, общие рассуждения, планы и советы. Только факты из заметок и прикреплённых материалов ИМЕННО этой сессии; если действия или результат не подтверждены, так и напиши «не зафиксировано». Не придумывай выполненные действия. Это итог для профессиональной карточки, не анализ.',
-      summary:'Кратко и по фактам: что было проведено на этой сессии? Используй записи и прикреплённые файлы именно этой сессии. Отдельно укажи, что обсуждали, какие действия специалиста подтверждены, и какой результат зафиксирован. Ничего не додумывай.',
+      summary:'Сформируй подробные структурированные итоги только этой сессии по её транскрибации и заметкам. Верни исключительно JSON объект с шестью строковыми полями: topics (основные темы), work (подтверждённые действия и техники), outcomes (зафиксированные результаты), unfinished (незавершённая работа), next (предложения на следующую встречу, явно рекомендации ИИ), short (краткая фактическая выжимка до 340 символов для списка сессий). В первых пяти полях сохраняй значимые подробности и источники, не ограничивайся тремя строками. Не выдумывай факты; при отсутствии данных пиши «Не зафиксировано». Не добавляй Markdown вокруг JSON.',
       questions:'Какие конкретные уточняющие вопросы по этой сессии стоит задать клиенту? Опирайся на её заметки и вложения; укажи, что требует проверки.',
       next:'Какие обоснованные следующие шаги можно предложить после этой сессии? Отделяй сделанное от предложений на будущую встречу.',
       gaps:'Что важного могло остаться невыясненным именно в этой сессии? Отдели факты из материалов от гипотез и предложи вопросы для проверки.'
@@ -316,11 +343,21 @@
       const addedUser=api?.appendSessionMessage?.(s.id,{id:uid('session-chat'),role:'user',text:userText,createdAt:Date.now()},{client:c,source:'session-ai-chat-user'});
       if(!addedUser){setStatus('Не удалось сохранить сообщение сессии.','error');return;}
       renderSessionChat(box,c,s);
-      sending=true;input.disabled=true;sendBtn.disabled=true;hintButtons.forEach(btn=>btn.disabled=true);
+      sending=true;generate.disabled=true;saveResultsButton.disabled=true;input.disabled=true;sendBtn.disabled=true;hintButtons.forEach(btn=>btn.disabled=true);
       setStatus('ИИ изучает материалы этой сессии…','busy');
       try{
         const result=await ask(c,s,dlg,number,message,text=>setStatus(text,'busy'));
-        const answer=kind==='shortNotes'
+        let structured=null;
+        if(kind==='summary'){
+          const raw=String(result.text||'').trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
+          structured=JSON.parse(raw);
+          if(!structured||fields.some(([key])=>typeof structured[key]!=='string'||!structured[key].trim()))throw Error('ИИ вернул неполные итоги. Повторите формирование.');
+          structured=Object.fromEntries(fields.map(([key])=>[key,structured[key].trim()]));
+          structured.short=structured.short.slice(0,340);
+          persistResults(structured);
+          for(const [key] of fields)editors[key].value=structured[key];
+        }
+        const answer=structured?fields.map(([key,label])=>label+':\n'+structured[key]).join('\n\n'):kind==='shortNotes'
           ?window.DiagnostikaSessionShortSummary?.normalize?.(result.text)||result.text
           :result.text;
         const addedAssistant=api?.appendSessionMessage?.(s.id,{id:uid('session-chat'),role:'assistant',text:answer,createdAt:Date.now()},{client:c,source:'session-ai-chat-assistant'});
@@ -332,8 +369,9 @@
             (result.notice?' '+result.notice:''),result.notice?.includes('не подтвердил')?'warning':'');
         }else setStatus(result.notice||'',result.notice?.includes('не подтвердил')?'warning':'');
       }catch(err){console.warn('Session AI chat failed',err);setStatus(err?.message||'Не удалось получить ответ ИИ.','error');}
-      finally{sending=false;input.disabled=false;sendBtn.disabled=false;hintButtons.forEach(btn=>btn.disabled=false);input.focus();}
+      finally{sending=false;generate.disabled=false;saveResultsButton.disabled=false;input.disabled=false;sendBtn.disabled=false;hintButtons.forEach(btn=>btn.disabled=false);input.focus();}
     };
+    generate.onclick=()=>send('summary');
     hintButtons.forEach(btn=>btn.onclick=()=>{
       if(sending)return;
       send(btn.dataset.sessionHint);
