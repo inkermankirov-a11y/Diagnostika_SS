@@ -375,6 +375,32 @@
         saveReview(rows);reviewStatus.textContent='Выявлено эпизодов: '+rows.length+'. '+(result.notice||'');
       }catch(e){reviewStatus.textContent=e.message||'Не удалось провести анализ.';}finally{sending=false;controls.forEach(b=>b.disabled=false);}
     };
+    const readingStyle=document.createElement('style');
+    readingStyle.textContent=`
+      dialog.session-reading-fullscreen{position:fixed!important;inset:0!important;margin:0!important;width:100vw!important;height:100dvh!important;max-width:none!important;max-height:none!important;border-radius:0!important;box-sizing:border-box!important;overflow-y:auto!important}
+      dialog.session-reading-fullscreen .session-edit-card{width:100%!important;max-width:1100px!important;margin:0 auto!important;min-height:0!important;max-height:none!important;height:auto!important;overflow:visible!important;padding:clamp(12px,3vw,32px)!important;box-sizing:border-box!important}
+      dialog.session-reading-fullscreen .session-edit-card > :not(.session-reading-active){display:none!important}
+      dialog.session-reading-fullscreen .session-reading-active{display:grid!important;gap:14px!important;width:100%!important;margin:0!important;font-size:18px!important;line-height:1.65!important}
+      dialog.session-reading-fullscreen .session-reading-toolbar{position:sticky;top:0;z-index:10;background:var(--session-menu-bg,#edf2f7);padding:10px 0}
+      dialog.session-reading-fullscreen .session-reading-active label{padding:16px!important;min-width:0}
+      dialog.session-reading-fullscreen .session-reading-active textarea{font-size:18px!important;line-height:1.65!important;max-height:none!important;overflow:hidden!important;resize:none!important}
+      dialog.session-reading-fullscreen .session-reading-active strong{font-size:19px!important}
+      dialog.session-reading-fullscreen .session-reading-active button{font-size:14px!important}
+      @media(max-width:600px){dialog.session-reading-fullscreen .session-reading-active,dialog.session-reading-fullscreen .session-reading-active textarea{font-size:16px!important}}
+    `;
+    dlg.append(readingStyle);
+    let readingPanel=null,readingButton=null,readingObserver=null;
+    const fitReading=()=>{if(!readingPanel)return;for(const edit of readingPanel.querySelectorAll('textarea')){edit.style.height='auto';edit.style.height=Math.max(54,edit.scrollHeight+4)+'px';}};
+    const closeReading=()=>{if(!readingPanel)return;const panel=readingPanel,button=readingButton;readingObserver?.disconnect();readingObserver=null;readingPanel=null;readingButton=null;dlg.classList.remove('session-reading-fullscreen');panel.classList.remove('session-reading-active');button.textContent='⛶ На весь экран';button.setAttribute('aria-pressed','false');requestAnimationFrame(()=>{for(const edit of panel.querySelectorAll('textarea')){edit.style.height='auto';edit.style.height=Math.max(42,edit.scrollHeight+2)+'px';}button.focus();});};
+    const installReading=(panel,bar)=>{
+      bar.classList.add('session-reading-toolbar');
+      const b=document.createElement('button');b.type='button';b.textContent='⛶ На весь экран';b.setAttribute('aria-pressed','false');buttonStyle(b,'#52677e','#41566c');bar.append(b);
+      b.onclick=()=>{if(readingPanel===panel){closeReading();return;}closeReading();readingPanel=panel;readingButton=b;panel.classList.add('session-reading-active');dlg.classList.add('session-reading-fullscreen');b.textContent='↙ Свернуть';b.setAttribute('aria-pressed','true');dlg.scrollTop=0;requestAnimationFrame(fitReading);if(typeof ResizeObserver==='function'){readingObserver=new ResizeObserver(()=>{if(readingPanel===panel)fitReading();});readingObserver.observe(dlg);}};
+      panel.addEventListener('input',()=>{if(readingPanel===panel)fitReading();});
+    };
+    installReading(results,toolbar);installReading(recommendations,recToolbar);installReading(review,reviewToolbar);
+    dlg.addEventListener('keydown',event=>{if(event.key==='Escape'&&readingPanel){event.preventDefault();event.stopImmediatePropagation();closeReading();}},true);
+    dlg.addEventListener('close',closeReading,{once:true});
     renderReview();
     card.insertBefore(review,actions);dlg.sessionSections?.add('review','Мои ошибки',[review]);
     const notesHeading=card.querySelector('.session-notes-editor-title');if(notesHeading)notesHeading.textContent='ЛИЧНЫЕ ЗАМЕТКИ СПЕЦИАЛИСТА';
