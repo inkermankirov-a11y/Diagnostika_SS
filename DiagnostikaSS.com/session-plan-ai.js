@@ -14,6 +14,7 @@
   });
   return {text,html:root.innerHTML};
  }
+ const planCache=new Map();
  const size=x=>new TextEncoder().encode(JSON.stringify(x)).length;
  async function generate(c,s,requestId,number,onProgress=()=>{}){
   const full=window.DiagnostikaClientAIFullContext,material=window.DiagnostikaSessionMaterials;
@@ -63,6 +64,8 @@
   const payload={accessKey:key,clientId:String(c.id),clientName:'Клиент',message:prompt,clientContext:ctx,chatHistory:[],mode:'short',sessionId:String(s.id||''),sessionNumber:number||'',aiTask:'session-plan'};
   if(size(payload)>1900000)throw Error('Контекст слишком большой для одного запроса. План не создан.');
   onProgress('Формирую краткий план…');
+  const cacheKey=JSON.stringify(payload);
+  if(planCache.has(cacheKey)){onProgress('Использован сохранённый план: контекст не изменился.');return planCache.get(cacheKey);}
   const res=await fetch(location.hostname==='zabvenye.com'?'/account/api/ai/session':'https://lugovoyn8n.ru/webhook/diagnostika-client-chat-v1',{method:'POST',headers:{'Content-Type':'application/json'},credentials:location.hostname==='zabvenye.com'?'same-origin':'omit',body:JSON.stringify(payload),signal:AbortSignal.timeout(110000)});
   const raw=await res.text();let data;try{data=JSON.parse(raw)}catch{data=raw}
   if(!res.ok)throw Error(data?.error||'AI: HTTP '+res.status);
@@ -74,7 +77,7 @@
   if(!Array.isArray(values)||values.length!==5||values.some(v=>typeof v!=='string'||!v.trim()))throw Error('ИИ вернул неполный план. Черновик не изменён.');
   values=values.map(v=>v.replace(/\*\*|__/g,'').trim());
   if(values.join(' ').split(/\s+/).length>400)throw Error('AI вернул слишком подробный план. Черновик не изменён.');
-  return {...formatPlan(values),count,sessions:related.length,skipped};
+  const result={...formatPlan(values),count,sessions:related.length,skipped};planCache.set(cacheKey,result);while(planCache.size>8)planCache.delete(planCache.keys().next().value);return result;
  }
  window.DiagnostikaSessionPlanAI=Object.freeze({generate});
 })();
