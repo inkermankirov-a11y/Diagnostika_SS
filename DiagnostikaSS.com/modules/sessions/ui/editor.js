@@ -331,15 +331,32 @@ function openSessionEditor(c,s,number){
     planRichHtml=html;planRichBase=text;
   });
   {
-    const aiBtn=document.createElement('button');aiBtn.type='button';aiBtn.className='session-plan-ai-btn';aiBtn.textContent='Сформировать план · AI';
+    const aiBtn=document.createElement('button');aiBtn.type='button';aiBtn.className='session-plan-ai-btn';aiBtn.textContent='Сформировать план';
     const aiStatus=document.createElement('div');aiStatus.className='session-plan-editor-hint';aiStatus.setAttribute('role','status');
-    planRichRow.prepend(aiBtn);planBlock.append(aiStatus);
+    const savePlan=document.createElement('button');savePlan.type='button';savePlan.textContent='Сохранить план';
+    const clearPlan=document.createElement('button');clearPlan.type='button';clearPlan.textContent='Очистить план';
+    const styleAction=(button,bg,border)=>{button.style.cssText='min-height:36px;padding:8px 14px;border:1px solid '+border+';border-radius:6px;background:'+bg+';color:#fff;font:700 12px system-ui;cursor:pointer';};
+    styleAction(aiBtn,'#245d99','#194d83');styleAction(savePlan,'#27834d','#1b6c3e');styleAction(clearPlan,'#a63e3e','#873232');
+    planRichRow.style.cssText='display:flex;flex-wrap:wrap;gap:6px;align-items:center';
+    planRichRow.prepend(aiBtn,savePlan,clearPlan);planBlock.append(aiStatus);
+    const persistPlan=(text,html)=>{
+      const api=window.DiagnostikaSessions;
+      const saved=api?.update?.(s.id,{plan:text,planRichHtml:html},{client:c,source:'session-plan-toolbar',render:false});
+      if(!saved)throw Error('Не удалось сохранить план.');
+      planInput.value=text;planRichBase=text;planRichHtml=html;planInline.assign(html,text);
+      initialPlan=text;
+      if(initialSnapshot!==null){const baseline=JSON.parse(initialSnapshot);baseline.plan=text;baseline.planHtml=html;initialSnapshot=JSON.stringify(baseline);}
+      drafts?.clearField?.(planInput);drafts?.clearField?.(planInline.view);
+      api.refresh?.();
+    };
+    savePlan.onclick=()=>{try{persistPlan(planInput.value,planInput.value===planRichBase?planRichHtml:'');aiStatus.textContent='План сохранён.';}catch(e){aiStatus.textContent=e.message;}};
+    clearPlan.onclick=async()=>{if(!await window.AppDialog.confirm('Очистить план этой сессии?','Очистить план','Очистить','Отмена'))return;try{persistPlan('','');aiStatus.textContent='План очищен.';}catch(e){aiStatus.textContent=e.message;}};
     aiBtn.onclick=async()=>{
       if(aiBtn.disabled)return;
       const original=planInput.value,selected=link.value;
       if(original.trim()&&!await AppDialog.confirm('Заменить текущий черновик плана новым?','Сформировать план','Сформировать','Отмена'))return;
       if(!selected){await AppDialog.alert('Выберите запрос для этой сессии.','План сессии');return;}
-      aiBtn.disabled=true;aiStatus.textContent='Подготовка контекста…';
+      aiBtn.disabled=true;savePlan.disabled=true;clearPlan.disabled=true;aiStatus.textContent='Подготовка контекста…';
       try{
         const api=window.DiagnostikaSessionPlanAI;if(!api)throw Error('Модуль AI ещё не загружен.');
         const result=await api.generate(c,s,selected,number,t=>{aiStatus.textContent=t});
@@ -351,7 +368,7 @@ function openSessionEditor(c,s,number){
         aiStatus.textContent='Учтены предыдущие сессии: '+result.sessions+'; текстовые файлы: '+result.count+'. Проверьте и сохраните план.';
         if(result.skipped.length){const details=document.createElement('details'),summary=document.createElement('summary'),list=document.createElement('ul');summary.textContent='Не полностью обработанные материалы: '+result.skipped.length;for(const item of result.skipped){const li=document.createElement('li');li.textContent=item;list.append(li)}details.append(summary,list);aiStatus.append(details);}
         window.DiagnostikaLimits?.refresh?.();
-      }catch(e){aiStatus.textContent=e.message||'Не удалось сформировать план';}finally{aiBtn.disabled=false;}
+      }catch(e){aiStatus.textContent=e.message||'Не удалось сформировать план';}finally{aiBtn.disabled=false;savePlan.disabled=false;clearPlan.disabled=false;}
     };
   }
   const notesInline=createInlineRich(ta,notesRichHtml,'Заметки после сессии',(html,text)=>{
@@ -408,7 +425,7 @@ function openSessionEditor(c,s,number){
 
   const actions=document.createElement('div');actions.className='session-edit-actions';
   const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Отмена';
-  const saveBtn=document.createElement('button');saveBtn.type='button';saveBtn.className='primary';saveBtn.textContent=planned?'Сохранить план':'Сохранить';
+  const saveBtn=document.createElement('button');saveBtn.type='button';saveBtn.className='primary';saveBtn.textContent='Сохранить сессию';
   // Compare the editable form itself rather than draft-storage entries.
   // Merely focusing/opening a session must not count as a modification.
   const snapshot=()=>JSON.stringify({
