@@ -110,9 +110,10 @@
     }catch(error){
       materials.skipped.push({name:'Вложения',reason:error?.message||'Не удалось прочитать вложения'});
     }
+    const reviewRequest=message.includes('REVIEW_EPISODES_V1');
     const structuredRequest=message.includes('TOPICS:');
-    if(structuredRequest&&!materials.texts.some(file=>String(file?.content||'').trim()))throw Error('Для формирования итогов загрузите непустую текстовую транскрибацию сессии. Итоги не изменены.');
-    const history=structuredRequest?[]:sessionChat(s,c).slice(0,-1).slice(-12).map(m=>({role:m.role,text:m.text}));
+    if((structuredRequest||reviewRequest)&&!materials.texts.some(file=>String(file?.content||'').trim()))throw Error('Для формирования итогов загрузите непустую текстовую транскрибацию сессии. Итоги не изменены.');
+    const history=(structuredRequest||reviewRequest)?[]:sessionChat(s,c).slice(0,-1).slice(-12).map(m=>({role:m.role,text:m.text}));
     const attachmentCount=materials.texts.length+materials.images.length;
     const ignoredCount=materials.skipped.length;
     onProgress(attachmentCount
@@ -322,6 +323,60 @@
         if(result.notice)recStatus.textContent+=' '+result.notice;
       }catch(e){recStatus.textContent=e.message||'Не удалось сформировать рекомендации.';}finally{sending=false;for(const b of [generate,saveResultsButton,clearResultsButton,recGenerate,recSave,recClear,sendBtn,...hintButtons])b.disabled=false;}
     };
+    const review=document.createElement('section');review.className='session-tab-panel';review.style.cssText='display:grid;gap:8px;margin:8px 0';
+    const reviewToolbar=document.createElement('div');reviewToolbar.style.cssText='display:flex;flex-wrap:wrap;gap:6px;align-items:center';
+    const reviewGenerate=document.createElement('button');reviewGenerate.type='button';reviewGenerate.textContent='Провести анализ';buttonStyle(reviewGenerate,'#245d99','#194d83');
+    const reviewClear=document.createElement('button');reviewClear.type='button';reviewClear.textContent='Очистить';buttonStyle(reviewClear,'#a63e3e','#873232');
+    reviewToolbar.append(reviewGenerate,reviewClear);
+    const reviewStatus=document.createElement('div');reviewStatus.setAttribute('role','status');
+    const reviewNav=document.createElement('div');reviewNav.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px';
+    const prev=document.createElement('button'),next=document.createElement('button'),counter=document.createElement('strong');
+    for(const b of [prev,next]){b.type='button';buttonStyle(b,'#245d99','#194d83');}
+    prev.textContent='← Назад';next.textContent='Далее →';reviewNav.append(prev,counter,next);
+    const reviewContent=document.createElement('div');reviewContent.style.cssText='display:grid;gap:8px';
+    const reviewSelect=document.createElement('select');reviewSelect.setAttribute('aria-label','Перейти к эпизоду');reviewSelect.style.cssText='width:100%;padding:8px';
+    review.append(reviewToolbar,reviewStatus,reviewNav,reviewSelect,reviewContent);
+    let reviewRows=Array.isArray(s.aiSelfReview?.episodes)?s.aiSelfReview.episodes:[],reviewIndex=0;
+    const renderReview=()=>{
+      reviewNav.hidden=!reviewRows.length;reviewSelect.hidden=!reviewRows.length;
+      reviewNav.style.display=reviewRows.length?'flex':'none';
+      reviewSelect.style.display=reviewRows.length?'block':'none';
+      reviewContent.replaceChildren();reviewSelect.replaceChildren();
+      if(!reviewRows.length)return;
+      reviewIndex=Math.max(0,Math.min(reviewIndex,reviewRows.length-1));
+      reviewRows.forEach((item,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=(i+1)+'. '+String(item.title||'Эпизод').slice(0,100);reviewSelect.append(option);});
+      reviewSelect.value=String(reviewIndex);
+      counter.textContent=(reviewIndex+1)+' / '+reviewRows.length;
+      prev.disabled=reviewIndex===0;next.disabled=reviewIndex===reviewRows.length-1;
+      const item=reviewRows[reviewIndex];
+      for(const [label,value,color,bg] of [['Потенциальная ошибка',item.title,'#a63e3e','#fceeee'],['Фрагмент транскрибации',item.evidence,'#526174','#f3f4f6'],['Почему это могло снизить эффективность',item.impact,'#9a6018','#fff5e8'],['Как можно было сделать эффективнее',item.alternative,'#27834d','#edf7ef']]){
+        const block=document.createElement('div');block.style.cssText='padding:12px;border-radius:8px;border-left:3px solid '+color+';background:'+bg;
+        const h=document.createElement('strong');h.style.color=color;h.textContent=label;
+        const body=document.createElement('div');body.style.cssText='margin-top:5px;color:#202020;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55';body.textContent=value||'';block.append(h,body);reviewContent.append(block);
+      }
+    };
+    prev.onclick=()=>{reviewIndex--;renderReview();};next.onclick=()=>{reviewIndex++;renderReview();};reviewSelect.onchange=()=>{reviewIndex=Number(reviewSelect.value);renderReview();};
+    const saveReview=rows=>{const saved=window.DiagnostikaSessions?.update?.(s.id,{aiSelfReview:{episodes:rows,updatedAt:Date.now()}},{client:c,source:'session-ai-self-review',render:false});if(!saved)throw Error('Не удалось сохранить анализ.');reviewRows=rows;reviewIndex=0;renderReview();};
+    reviewClear.onclick=async()=>{if(sending)return;if(!await window.AppDialog.confirm('Очистить разбор ошибок этой сессии?','Мои ошибки','Очистить','Отмена'))return;try{saveReview([]);reviewStatus.textContent='Анализ очищен.';}catch(e){reviewStatus.textContent=e.message;}};
+    reviewGenerate.onclick=async()=>{
+      if(sending)return;sending=true;
+      const controls=[reviewGenerate,reviewClear,generate,saveResultsButton,clearResultsButton,recGenerate,recSave,recClear,sendBtn,...hintButtons];
+      controls.forEach(b=>b.disabled=true);
+      try{
+        const result=await ask(c,s,dlg,number,'REVIEW_EPISODES_V1. Проведи критический профессиональный самоанализ специалиста по транскрибации конкретной сессии, учитывая запрос, цель, диагностику и план. Найди максимально возможное число различных значимых эпизодов, не придумывай ошибки ради количества. Различай гипотезу и подтверждённое наблюдение. Не делай вывод о вреде или неэффективности без основания; учитывай неизвестный контекст метода. Для каждого эпизода приведи короткую точную цитату из транскрибации и название файла, объясни возможное влияние и предложи конкретную альтернативную фразу или действие. Не приписывай клиенту слова специалиста. Если обоснованных замечаний нет, ответь NONE. Иначе строго повторяй четыре строки на каждый эпизод: ERROR: описание; EVIDENCE: цитата и файл; IMPACT: объяснение; ALTERNATIVE: конкретная альтернатива. Каждый заголовок с новой строки. Без JSON, Markdown и вступлений. Пиши компактно, не обрывай последний эпизод.',t=>{reviewStatus.textContent=t;});
+        const raw=String(result.text||'').trim();
+        if(/^NONE[.!\s]*$/i.test(raw)){saveReview([]);reviewStatus.textContent='Обоснованных замечаний в доступных материалах не выявлено.';return;}
+        const matches=[...raw.matchAll(/^[ \t]*(ERROR|EVIDENCE|IMPACT|ALTERNATIVE):[ \t]*/gim)];
+        const keys={ERROR:'title',EVIDENCE:'evidence',IMPACT:'impact',ALTERNATIVE:'alternative'};
+        const rows=[];let row=null;
+        for(let i=0;i<matches.length;i++){const m=matches[i],key=m[1].toUpperCase(),value=raw.slice(m.index+m[0].length,i+1<matches.length?matches[i+1].index:raw.length).trim();if(key==='ERROR'){if(row)rows.push(row);row={};}if(row)row[keys[key]]=value;}
+        if(row)rows.push(row);
+        if(!rows.length||rows.some(x=>!x.title||!x.evidence||!x.impact||!x.alternative))throw Error('ИИ вернул неполный анализ. Предыдущий разбор не изменён.');
+        saveReview(rows);reviewStatus.textContent='Выявлено эпизодов: '+rows.length+'. '+(result.notice||'');
+      }catch(e){reviewStatus.textContent=e.message||'Не удалось провести анализ.';}finally{sending=false;controls.forEach(b=>b.disabled=false);}
+    };
+    renderReview();
+    card.insertBefore(review,actions);dlg.sessionSections?.add('review','Мои ошибки',[review]);
     const notesHeading=card.querySelector('.session-notes-editor-title');if(notesHeading)notesHeading.textContent='ЛИЧНЫЕ ЗАМЕТКИ СПЕЦИАЛИСТА';
     if(notesHeading)card.insertBefore(results,notesHeading);else card.insertBefore(results,actions);
     card.insertBefore(recommendations,actions);

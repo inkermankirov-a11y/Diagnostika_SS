@@ -504,6 +504,7 @@ function openSessionEditor(c,s,number){
   addSection('plan','План',[planBlock]);
   addSection('results','Итоги',[]);
   addSection('recommendations','Рекомендации',[]);
+  addSection('review','Мои ошибки',[]);
   addSection('notes','Заметки',[notesLabel,notesRichRow,ta,notesInline.view]);
   addSection('materials','Материалы',[youtubeBlock,mediaBlock,localHint]);
   addSection('ai','ИИ-помощник',[]);
