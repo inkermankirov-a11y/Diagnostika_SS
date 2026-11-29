@@ -954,6 +954,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200,{"name":" ".join(filter(None,[u["first_name"],u["last_name"]])),"sitekey":SITE if SECRET else ""})
                 if not allowed("intake-submit:"+u["id"],12,3600):raise Error(429,"Попробуйте позже")
                 if b.get("consent") is not True:raise Error(400,"Необходимо согласие на обработку данных")
+                if b.get("consentVersion")!="intake-v2":raise Error(400,"Анкета обновилась. Обновите страницу и заполните актуальную форму.")
                 fields={"firstName":80,"lastName":80,"age":3,"city":120,"contactMethod":20,"contact":180,"request":5000,"duration":100,"impact":2,"previous":5000,"outcome":5000,"additional":5000}
                 a={}
                 for k,lim in fields.items():
@@ -979,11 +980,11 @@ class Handler(BaseHTTPRequestHandler):
                 answers["Что важно в работе со специалистом"]=", ".join(prefs)
                 now=int(time.time())
                 payload={"id":ident,"externalId":ident,"source":"zabvenye","receivedAt":datetime.fromtimestamp(now,timezone.utc).isoformat(),"profile":p,"answers":answers}
-                payload["consent"]={"version":"intake-v1","at":now,"emailCopy":b.get("emailCopy") is True}
+                payload["consent"]={"version":"intake-v2","at":now,"emailCopy":True}
                 c.execute("INSERT INTO intake_queue VALUES(?,?,?,?)",(ident,u["id"],now,intake_seal(c,u["id"],ident,"queue",payload)))
                 c.execute("INSERT INTO intake_receipts VALUES(?,?,?)",(ident,u["id"],now))
-                if b.get("emailCopy") is True:c.execute("INSERT INTO intake_mail VALUES(?,?,?,?,0)",(ident,u["id"],now,intake_seal(c,u["id"],ident,"mail",answers)))
-                queue_notification(c,u["id"],"intake",now,ident="intake-"+ident,title="Новая анкета клиента",body="Получена новая анкета. Откройте рабочее пространство ZABVENYE для просмотра ответов.",email=b.get("emailCopy") is not True)
+                c.execute("INSERT INTO intake_mail VALUES(?,?,?,?,0)",(ident,u["id"],now,intake_seal(c,u["id"],ident,"mail",answers)))
+                queue_notification(c,u["id"],"intake",now,ident="intake-"+ident,title="Новая анкета клиента",body="Получена новая анкета. Откройте рабочее пространство ZABVENYE для просмотра ответов.",email=False)
             return self.reply(200,{"ok":True})
         with db() as c:
             u=self.user(c)
