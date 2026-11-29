@@ -104,8 +104,8 @@ const date=v=>v?new Date(v*1000).toLocaleString('ru-RU'):'—';
 const fullName=u=>[u.first_name,u.last_name].filter(Boolean).join(' ')||'Не заполнено';
 const val=v=>v===null?'Без лимита':typeof v==='boolean'?(v?'Да':'Нет'):String(v??'—');
 function el(tag,value,cls){const e=document.createElement(tag);if(value!==undefined)e.textContent=value;if(cls)e.className=cls;return e}
-const titles={subscriptions:'Подписки и оплаты',statistics:'Статистика',registry:'Специалисты',invitations:'Лицензии',events:'Журнал действий',profileView:'Мой профиль',notificationsView:'Уведомления'};
-function navigate(view){if(currentUser?.role!=='admin')return;if(currentUser.role==='admin'&&view==='notificationsView')view='profileView';activeView=view;const personal=['profileView','notificationsView'].includes(view);$('pageTitle').textContent=titles[view];$('admin').hidden=personal;$('cabinet').hidden=!personal;$('profileView').hidden=view!=='profileView';$('notificationsView').hidden=view!=='notificationsView';if(view==='notificationsView'){notificationOffset=0;go(loadNotifications);}for(const id of ['subscriptions','statistics','registry','invitations','events'])$(id).hidden=id!==view;for(const b of document.querySelectorAll('[data-view]')){b.classList.toggle('selected',b.dataset.view===view);if(b.dataset.view===view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')}if(view==='subscriptions')go(loadSubscriptions);if(view==='statistics')go(loadStatistics);if(view==='registry')go(loadUsers);if(view==='events')go(loadAudit);if(view==='invitations')go(loadInvites);}
+const titles={aiFinance:'ИИ — статистика и расходы',subscriptions:'Подписки и оплаты',statistics:'Статистика',registry:'Специалисты',invitations:'Лицензии',events:'Журнал действий',profileView:'Мой профиль',notificationsView:'Уведомления'};
+function navigate(view){if(currentUser?.role!=='admin')return;if(currentUser.role==='admin'&&view==='notificationsView')view='profileView';activeView=view;const personal=['profileView','notificationsView'].includes(view);$('pageTitle').textContent=titles[view];$('admin').hidden=personal;$('cabinet').hidden=!personal;$('profileView').hidden=view!=='profileView';$('notificationsView').hidden=view!=='notificationsView';if(view==='notificationsView'){notificationOffset=0;go(loadNotifications);}for(const id of ['subscriptions','statistics','aiFinance','registry','invitations','events'])$(id).hidden=id!==view;for(const b of document.querySelectorAll('[data-view]')){b.classList.toggle('selected',b.dataset.view===view);if(b.dataset.view===view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')}if(view==='subscriptions')go(loadSubscriptions);if(view==='statistics')go(loadStatistics);if(view==='aiFinance')go(loadAiFinance);if(view==='registry')go(loadUsers);if(view==='events')go(loadAudit);if(view==='invitations')go(loadInvites);}
 function accountDestination(u){
  if(u.onboarding_required)return 'onboarding';
  return u.role==='admin'?'cabinet':'workspace';
@@ -143,6 +143,27 @@ function renderAdvanced(a,period,individual=false){
  for(const [k,v] of Object.entries(a.devices||{})){section.append(el('p',({browser:'Браузер',os:'Операционная система',type:'Тип устройства'}[k]||k)+': '+Object.entries(v).map(([label,n])=>label+' — '+n).join(' · ')));}
  return section;
 }
+let aiFinanceRequest=0;
+async function loadAiFinance(){
+ const seq=++aiFinanceRequest,days=$('aiFinancePeriod').value,body=$('aiFinanceBody'),provider=$('aiProviderBody');
+ const num=v=>v==null?'—':new Intl.NumberFormat('ru-RU').format(v);
+ const usd=v=>v==null?'—':new Intl.NumberFormat('ru-RU',{style:'currency',currency:'USD',maximumFractionDigits:6}).format(v);
+ const kpis=items=>{const grid=el('div',undefined,'stats-grid');for(const [label,value] of items){const card=el('div',undefined,'stats-kpi');card.append(el('small',label),el('strong',value));grid.append(card);}return grid;};
+ body.replaceChildren(el('p','Загрузка…','muted'));provider.replaceChildren(el('p','Загрузка…','muted'));
+ const loadProvider=async()=>{try{const p=await api('admin/ai-provider?days='+days);if(seq!==aiFinanceRequest)return;
+ provider.replaceChildren(kpis([['Баланс (в кабинете OpenAI)','—'],['Расходы организации',usd(p.cost_usd)],['Запросы модели',num(p.requests)],['Входящие токены',num(p.input_tokens)],['Исходящие токены',num(p.output_tokens)],['Кэшированные токены',num(p.cached_tokens)]]),el('p',p.status==='not_configured'?'Для автоматических показателей требуется серверный ключ OpenAI Admin API. Баланс доступен по ссылке.':p.status==='partial'?'Часть показателей недоступна. Баланс проверяется в кабинете OpenAI.':'Данные организации OpenAI, не только ZABVENYE. Баланс проверяется по ссылке.','muted'));
+ }catch(e){if(seq===aiFinanceRequest)provider.replaceChildren(el('p',e.message,'muted'));}};
+ void loadProvider();
+ try{const s=await api('admin/ai-finance?days='+days);if(seq!==aiFinanceRequest)return;
+ const t=s.totals,wrap=el('div',undefined,'tablewrap'),table=el('table'),head=el('thead'),hr=el('tr'),tb=el('tbody');
+ for(const h of ['Специалист','Запросы','С учётом токенов','Входящие','Исходящие','Кэш','Расчёт USD','Средний USD'])hr.append(el('th',h));head.append(hr);table.append(head);
+ for(const r of s.items){const tr=el('tr');for(const v of [[r.first_name,r.last_name].filter(Boolean).join(' ')||r.email||'Удалённый аккаунт',num(r.requests),num(r.reported),r.reported?num(r.input_tokens):'—',r.reported?num(r.output_tokens):'—',r.reported?num(r.cached_tokens):'—',usd(r.estimated_usd),usd(r.average_usd)])tr.append(el('td',v));tb.append(tr);}
+ table.append(tb);wrap.append(table);
+ body.replaceChildren(el('h3','Использование ZABVENYE'),kpis([['Запросы',num(t.requests)],['Запросы с данными токенов',num(t.reported)],['Входящие токены',t.reported?num(t.input_tokens):'—'],['Исходящие токены',t.reported?num(t.output_tokens):'—'],['Кэшированные токены',t.reported?num(t.cached_tokens):'—'],['Расчётная стоимость',usd(t.estimated_usd)]]),el('p','Расчёт стоимости относится только к запросам с полученной статистикой и настроенными ценами модели. Старые запросы без статистики не считаются бесплатными.','muted'),el('h3','По специалистам'),wrap);
+ }catch(e){if(seq===aiFinanceRequest)body.replaceChildren(el('p',e.message,'muted'));}
+}
+$('aiFinancePeriod').onchange=()=>go(loadAiFinance);
+$('refreshAiFinance').onclick=()=>go(loadAiFinance);
 let statisticsRequest=0;
 async function loadStatistics(){
  const seq=++statisticsRequest,body=$('statisticsBody'),days=$('statisticsPeriod').value;
