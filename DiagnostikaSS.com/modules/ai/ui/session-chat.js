@@ -329,12 +329,13 @@
     const reviewClear=document.createElement('button');reviewClear.type='button';reviewClear.textContent='Очистить';buttonStyle(reviewClear,'#a63e3e','#873232');
     reviewToolbar.append(reviewGenerate,reviewClear);
     const reviewStatus=document.createElement('div');reviewStatus.setAttribute('role','status');
-    const reviewNav=document.createElement('div');reviewNav.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px';
+    const reviewNav=document.createElement('div');reviewNav.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0';
     const prev=document.createElement('button'),next=document.createElement('button'),counter=document.createElement('strong');
     for(const b of [prev,next]){b.type='button';buttonStyle(b,'#245d99','#194d83');}
     prev.textContent='← Назад';next.textContent='Далее →';reviewNav.append(prev,counter,next);
     const reviewContent=document.createElement('div');reviewContent.style.cssText='display:grid;gap:8px';
-    const reviewSelect=document.createElement('select');reviewSelect.setAttribute('aria-label','Перейти к эпизоду');reviewSelect.style.cssText='width:100%;padding:8px';
+    const reviewSelect=document.createElement('select');reviewSelect.setAttribute('aria-label','Перейти к эпизоду');reviewSelect.style.cssText='width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:8px';
+    review.style.minWidth='0';review.style.gridTemplateColumns='minmax(0,1fr)';reviewContent.style.minWidth='0';reviewContent.style.gridTemplateColumns='minmax(0,1fr)';
     review.append(reviewToolbar,reviewStatus,reviewNav,reviewSelect,reviewContent);
     let reviewRows=Array.isArray(s.aiSelfReview?.episodes)?s.aiSelfReview.episodes:[],reviewIndex=0;
     const renderReview=()=>{
@@ -344,7 +345,7 @@
       reviewContent.replaceChildren();reviewSelect.replaceChildren();
       if(!reviewRows.length)return;
       reviewIndex=Math.max(0,Math.min(reviewIndex,reviewRows.length-1));
-      reviewRows.forEach((item,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=(i+1)+'. '+String(item.title||'Эпизод').slice(0,100);reviewSelect.append(option);});
+      reviewRows.forEach((item,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent='Ошибка № '+(i+1);option.title=String(item.title||'Эпизод');reviewSelect.append(option);});
       reviewSelect.value=String(reviewIndex);
       counter.textContent=(reviewIndex+1)+' / '+reviewRows.length;
       prev.disabled=reviewIndex===0;next.disabled=reviewIndex===reviewRows.length-1;
