@@ -110,7 +110,7 @@
     }catch(error){
       materials.skipped.push({name:'Вложения',reason:error?.message||'Не удалось прочитать вложения'});
     }
-    const structuredRequest=message.includes('JSON объект с шестью');
+    const structuredRequest=message.includes('TOPICS:');
     const history=structuredRequest?[]:sessionChat(s,c).slice(0,-1).slice(-12).map(m=>({role:m.role,text:m.text}));
     const attachmentCount=materials.texts.length+materials.images.length;
     const ignoredCount=materials.skipped.length;
@@ -125,7 +125,7 @@
       message:'ЧАТ ПО СЕССИИ №'+(number||'')+
         '. Отвечай исключительно по материалам этой сессии; не приписывай этой сессии действия из общей истории клиента. '+
         'Если вопрос о том, что было проведено, опирайся на приложенную расшифровку и заметки, а не на планы или предположения. '+
-        'Если нет подтверждённых данных, сообщи об этом. '+(structuredRequest?'Верни все шесть полей JSON согласно запросу. ':'Для кратких итогов перечисли только: что обсуждали, что делали, какой результат зафиксирован. ')+
+        'Если нет подтверждённых данных, сообщи об этом. '+(structuredRequest?'Верни все шесть текстовых разделов согласно запросу, без JSON. ':'Для кратких итогов перечисли только: что обсуждали, что делали, какой результат зафиксирован. ')+
         'Предложения для следующей встречи помечай как рекомендации, а не как выполненную работу.\n\nВопрос специалиста: '+message,
       clientContext:buildSessionContext(c,s,dlg,number,materials),chatHistory:history,
       sessionAttachmentImages:materials.images.map(({name,mimeType,dataUrl})=>({name,mimeType,dataUrl})),
@@ -311,7 +311,7 @@
       questions:'Что уточнить',next:'Следующие шаги',gaps:'Что упущено'};
     const hintTexts={
       shortNotes:'Составь очень короткую памятку по проведённой сессии, пригодную для поля «Заметки по сессии». Ровно 3 строки: «Обсудили: ...», «Проведено: ...», «Результат: ...». ВСЁ вместе не более 400 символов. Не используй заголовки, Markdown, общие рассуждения, планы и советы. Только факты из заметок и прикреплённых материалов ИМЕННО этой сессии; если действия или результат не подтверждены, так и напиши «не зафиксировано». Не придумывай выполненные действия. Это итог для профессиональной карточки, не анализ.',
-      summary:'Сформируй подробные структурированные итоги только этой сессии по её транскрибации и заметкам. Верни исключительно JSON объект с шестью строковыми полями: topics (основные темы), work (подтверждённые действия и техники), outcomes (зафиксированные результаты), unfinished (незавершённая работа), next (предложения на следующую встречу, явно рекомендации ИИ), short (краткая фактическая выжимка до 340 символов для списка сессий). В первых пяти полях сохраняй значимые подробности и источники, не ограничивайся тремя строками. Не выдумывай факты; при отсутствии данных пиши «Не зафиксировано». Не добавляй Markdown вокруг JSON.',
+      summary:'Сформируй структурированные итоги только этой сессии по её транскрибации и заметкам. Ответ строго в шести разделах с заголовками на отдельных строках, точно в таком порядке: TOPICS:, WORK:, OUTCOMES:, UNFINISHED:, NEXT:, SHORT:. После каждого заголовка пиши обычный русский текст без JSON и без Markdown. TOPICS — основные темы, WORK — подтверждённая работа, OUTCOMES — зафиксированные результаты, UNFINISHED — незавершённое, NEXT — рекомендации ИИ, SHORT — выжимка для карточки до 340 символов. Каждый из первых пяти разделов до 350 символов, весь ответ до 2100 символов. Обязательно закончи все шесть разделов. Не придумывай факты; если данных нет, пиши «Не зафиксировано».',
       questions:'Какие конкретные уточняющие вопросы по этой сессии стоит задать клиенту? Опирайся на её заметки и вложения; укажи, что требует проверки.',
       next:'Какие обоснованные следующие шаги можно предложить после этой сессии? Отделяй сделанное от предложений на будущую встречу.',
       gaps:'Что важного могло остаться невыясненным именно в этой сессии? Отдели факты из материалов от гипотез и предложи вопросы для проверки.'
@@ -352,9 +352,14 @@
         const result=await ask(c,s,dlg,number,message,text=>setStatus(text,'busy'));
         let structured=null;
         if(kind==='summary'){
-          const raw=String(result.text||'').trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
-          try{structured=JSON.parse(raw);}catch{const start=raw.indexOf('{'),end=raw.lastIndexOf('}');try{structured=JSON.parse(raw.slice(start,end+1));}catch{throw Error('ИИ вернул обычный текст вместо структурированных итогов. Существующие итоги сохранены.');}}
-          if(!structured||fields.some(([key])=>typeof structured[key]!=='string'||!structured[key].trim()))throw Error('ИИ вернул неполные итоги. Повторите формирование.');
+          const raw=String(result.text||'').trim();
+          structured={};
+          const matches=[...raw.matchAll(/^\s*(?:#{1,6}\s*)?(?:\*\*)?(TOPICS|WORK|OUTCOMES|UNFINISHED|NEXT|SHORT)(?:\*\*)?\s*[:：](?:\*\*)?\s*/gim)];
+          for(let i=0;i<matches.length;i++){
+            const m=matches[i],key=m[1].toLowerCase();
+            structured[key]=raw.slice(m.index+m[0].length,i+1<matches.length?matches[i+1].index:raw.length).trim();
+          }
+          if(fields.some(([key])=>typeof structured[key]!=='string'||!structured[key].trim()))throw Error('ИИ вернул неполные итоги. Предыдущие данные не изменены. Повторите формирование.');
           structured=Object.fromEntries(fields.map(([key])=>[key,structured[key].trim()]));
           structured.short=structured.short.slice(0,340);
           for(const [key] of fields)editors[key].value=structured[key];
