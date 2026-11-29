@@ -843,13 +843,43 @@ def send_next_notification():
         with db() as c:c.execute("UPDATE account_notifications SET attempts=attempts+1,next_try=? WHERE id=?",(now+min(86400,60*2**min(10,row["attempts"])),row["id"]))
         return
     with db() as c:c.execute("UPDATE account_notifications SET sent_at=? WHERE id=?",(int(time.time()),row["id"]))
+# The intake queue is encrypted independently of the account database.
+INTAKE_KEY_LOCK=threading.Lock()
+def intake_cipher(c):
+    try:
+        deps=Path(__file__).parent/"intake-deps"
+        if deps.exists() and str(deps) not in sys.path:sys.path.insert(0,str(deps))
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    except ImportError:raise Error(503,"Хранилище анкет временно недоступно")
+    path=DATA/"intake-master.key"
+    with INTAKE_KEY_LOCK:
+        try:key=path.read_bytes()
+        except FileNotFoundError:
+            if c.execute("SELECT 1 FROM intake_queue LIMIT 1").fetchone() or c.execute("SELECT 1 FROM intake_mail LIMIT 1").fetchone():
+                raise Error(503,"Ключ хранилища анкет недоступен")
+            key=secrets.token_bytes(32)
+            fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+            with os.fdopen(fd,"wb") as out:
+                out.write(key);out.flush();os.fsync(out.fileno())
+        if len(key)!=32:raise Error(503,"Ключ хранилища анкет недоступен")
+    return AESGCM(key)
+def intake_seal(c,uid,ident,kind,value):
+    nonce=secrets.token_bytes(12)
+    aad=("intake-v1:"+kind+":"+uid+":"+ident).encode()
+    return "v1:"+base64.urlsafe_b64encode(nonce+intake_cipher(c).encrypt(nonce,json.dumps(value,ensure_ascii=False).encode(),aad)).decode()
+def intake_open(c,uid,ident,kind,value):
+    if not value.startswith("v1:"):raise Error(503,"Неизвестный формат защищённой анкеты")
+    raw=base64.urlsafe_b64decode(value[3:])
+    aad=("intake-v1:"+kind+":"+uid+":"+ident).encode()
+    return json.loads(intake_cipher(c).decrypt(raw[:12],raw[12:],aad))
+
 def send_next_intake():
     now=int(time.time())
     with db() as c:
         row=c.execute("SELECT m.*,u.email FROM intake_mail m JOIN users u ON u.id=m.user_id WHERE m.next_try<=? AND u.enabled=1 AND u.deleted=0 ORDER BY m.next_try LIMIT 1",(now,)).fetchone()
     if not row:return
     try:
-        answers=json.loads(row["payload"])
+        with db() as c:answers=intake_open(c,row["user_id"],row["id"],"mail",row["payload"])
         send_mail(row["email"],"ZABVENYE — Новая анкета клиента","\n\n".join(str(k)+":\n"+str(v) for k,v in answers.items())+"\n\n"+ORIGIN+"/")
     except Exception:
         with db() as c:c.execute("UPDATE intake_mail SET attempts=attempts+1,next_try=? WHERE id=?",(now+min(86400,60*2**min(10,row["attempts"])),row["id"]))
@@ -920,7 +950,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not u:raise Error(404,"Анкета недоступна")
                 require_access(u)
                 if not json.loads(u["limits"]).get("forms"):raise Error(403,"Анкеты недоступны")
-                if b.get("action")=="info":return self.reply(200,{"name":" ".join(filter(None,[u["first_name"],u["last_name"]])),"sitekey":SITE if SECRET else ""})
+                if b.get("action")=="info":
+                    intake_cipher(c)
+                    return self.reply(200,{"name":" ".join(filter(None,[u["first_name"],u["last_name"]])),"sitekey":SITE if SECRET else ""})
                 if not allowed("intake-submit:"+u["id"],12,3600):raise Error(429,"Попробуйте позже")
                 if b.get("consent") is not True:raise Error(400,"Необходимо согласие на обработку данных")
                 fields={"firstName":80,"lastName":80,"age":3,"city":120,"contactMethod":20,"contact":180,"request":5000,"duration":100,"impact":2,"previous":5000,"outcome":5000,"additional":5000}
@@ -949,9 +981,9 @@ class Handler(BaseHTTPRequestHandler):
                 now=int(time.time())
                 payload={"id":ident,"externalId":ident,"source":"zabvenye","receivedAt":datetime.fromtimestamp(now,timezone.utc).isoformat(),"profile":p,"answers":answers}
                 payload["consent"]={"version":"intake-v1","at":now,"emailCopy":b.get("emailCopy") is True}
-                c.execute("INSERT INTO intake_queue VALUES(?,?,?,?)",(ident,u["id"],now,json.dumps(payload,ensure_ascii=False)))
+                c.execute("INSERT INTO intake_queue VALUES(?,?,?,?)",(ident,u["id"],now,intake_seal(c,u["id"],ident,"queue",payload)))
                 c.execute("INSERT INTO intake_receipts VALUES(?,?,?)",(ident,u["id"],now))
-                if b.get("emailCopy") is True:c.execute("INSERT INTO intake_mail VALUES(?,?,?,?,0)",(ident,u["id"],now,json.dumps(answers,ensure_ascii=False)))
+                if b.get("emailCopy") is True:c.execute("INSERT INTO intake_mail VALUES(?,?,?,?,0)",(ident,u["id"],now,intake_seal(c,u["id"],ident,"mail",answers)))
                 queue_notification(c,u["id"],"intake",now,ident="intake-"+ident,title="Новая анкета клиента",body="Получена новая анкета. Откройте рабочее пространство ZABVENYE для просмотра ответов.",email=b.get("emailCopy") is not True)
             return self.reply(200,{"ok":True})
         with db() as c:
@@ -959,14 +991,18 @@ class Handler(BaseHTTPRequestHandler):
             if u["onboarding_required"] or not json.loads(u["limits"]).get("forms"):raise Error(403,"Анкеты недоступны")
             if path=="/account/api/intake-link" and self.command=="POST":
                 self.body()
+                intake_cipher(c)
+                if not SITE or not SECRET:raise Error(503,"Защита анкеты временно недоступна")
                 c.execute("INSERT OR IGNORE INTO intake_links VALUES(?,?)",(u["id"],secrets.token_urlsafe(32)))
                 token=c.execute("SELECT token FROM intake_links WHERE user_id=?",(u["id"],)).fetchone()[0]
+                c.commit()
                 return self.reply(200,{"url":ORIGIN+"/account/intake#"+token,"email":u["email"]})
             if path=="/account/api/intake-inbox" and self.command=="GET":
-                rows=c.execute("SELECT payload FROM intake_queue WHERE user_id=? ORDER BY created LIMIT 20",(u["id"],)).fetchall()
-                return self.reply(200,{"submissions":[json.loads(x[0]) for x in rows]})
+                rows=c.execute("SELECT id,payload FROM intake_queue WHERE user_id=? ORDER BY created LIMIT 20",(u["id"],)).fetchall()
+                return self.reply(200,{"owner":ids(c,u["id"]).get("specialist"),"submissions":[intake_open(c,u["id"],x["id"],"queue",x["payload"]) for x in rows]})
             if path=="/account/api/intake-ack" and self.command=="POST":
                 b=self.body()
+                if b.get("owner")!=ids(c,u["id"]).get("specialist"):raise Error(403,"Неверный владелец")
                 c.execute("DELETE FROM intake_queue WHERE user_id=? AND id=?",(u["id"],str(b.get("id",""))))
                 return self.reply(200,{"ok":True})
         raise Error(404,"Не найдено")
