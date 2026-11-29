@@ -111,6 +111,7 @@
       materials.skipped.push({name:'Вложения',reason:error?.message||'Не удалось прочитать вложения'});
     }
     const structuredRequest=message.includes('TOPICS:');
+    if(structuredRequest&&!materials.texts.some(file=>String(file?.content||'').trim()))throw Error('Для формирования итогов загрузите непустую текстовую транскрибацию сессии. Итоги не изменены.');
     const history=structuredRequest?[]:sessionChat(s,c).slice(0,-1).slice(-12).map(m=>({role:m.role,text:m.text}));
     const attachmentCount=materials.texts.length+materials.images.length;
     const ignoredCount=materials.skipped.length;
@@ -269,13 +270,19 @@
       editors[key]=edit;block.append(title,edit);results.append(block);
     }
     const saveResultsButton=document.createElement('button');saveResultsButton.type='button';saveResultsButton.textContent='Сохранить итоги';results.append(saveResultsButton);
+    const clearResultsButton=document.createElement('button');clearResultsButton.type='button';clearResultsButton.textContent='Очистить итоги';results.append(clearResultsButton);
     const resultsStatus=document.createElement('div');resultsStatus.setAttribute('role','status');generate.after(resultsStatus);resultsStatus.style.cssText='padding:6px 0;white-space:pre-wrap';
-    const persistResults=values=>{
+    const persistResults=(values,{clear=false}={})=>{
       const service=window.DiagnostikaSessions?.moduleAware===true?window.DiagnostikaSessions:null;
-      if(!Object.values(values).some(v=>v.trim()))throw Error('Нет итогов для сохранения. Сначала сформируйте их.');
+      if(!clear&&!Object.values(values).some(v=>v.trim()))throw Error('Нет итогов для сохранения. Сначала сформируйте их.');
       const saved=service?.update?.(s.id,{aiSessionResults:values,aiShortSummary:values.short},{client:c,source:'session-ai-structured-results',render:false});
       if(!saved)throw Error('Не удалось сохранить итоги сессии.');
-      resultsStatus.textContent='Итоги сохранены.';
+      resultsStatus.textContent=clear?'Итоги очищены.':'Итоги сохранены.';
+      window.DiagnostikaSessions?.refresh?.();
+    };
+    clearResultsButton.onclick=async()=>{
+      if(!await window.AppDialog.confirm('Очистить все полные и краткие итоги этой сессии? Личные заметки и материалы останутся.','Очистить итоги','Очистить','Отмена'))return;
+      try{persistResults(Object.fromEntries(fields.map(([key])=>[key,''])),{clear:true});for(const [key] of fields)editors[key].value='';}catch(error){resultsStatus.textContent=error.message;}
     };
     saveResultsButton.onclick=()=>{try{persistResults(Object.fromEntries(fields.map(([key])=>[key,editors[key].value.trim()])));}catch(error){resultsStatus.textContent=error.message;}};
     const notesHeading=card.querySelector('.session-notes-editor-title');if(notesHeading)notesHeading.textContent='ЛИЧНЫЕ ЗАМЕТКИ СПЕЦИАЛИСТА';
@@ -311,7 +318,7 @@
       questions:'Что уточнить',next:'Следующие шаги',gaps:'Что упущено'};
     const hintTexts={
       shortNotes:'Составь очень короткую памятку по проведённой сессии, пригодную для поля «Заметки по сессии». Ровно 3 строки: «Обсудили: ...», «Проведено: ...», «Результат: ...». ВСЁ вместе не более 400 символов. Не используй заголовки, Markdown, общие рассуждения, планы и советы. Только факты из заметок и прикреплённых материалов ИМЕННО этой сессии; если действия или результат не подтверждены, так и напиши «не зафиксировано». Не придумывай выполненные действия. Это итог для профессиональной карточки, не анализ.',
-      summary:'Сформируй структурированные итоги только этой сессии по её транскрибации и заметкам. Ответ строго в шести разделах с заголовками на отдельных строках, точно в таком порядке: TOPICS:, WORK:, OUTCOMES:, UNFINISHED:, NEXT:, SHORT:. После каждого заголовка пиши обычный русский текст без JSON и без Markdown. TOPICS — основные темы, WORK — подтверждённая работа, OUTCOMES — зафиксированные результаты, UNFINISHED — незавершённое, NEXT — рекомендации ИИ, SHORT — выжимка для карточки до 340 символов. Каждый из первых пяти разделов до 350 символов, весь ответ до 2100 символов. Обязательно закончи все шесть разделов. Не придумывай факты; если данных нет, пиши «Не зафиксировано».',
+      summary:'Сформируй структурированные итоги только этой сессии по её транскрибации и заметкам. Ответ строго в шести разделах с заголовками на отдельных строках, точно в таком порядке: TOPICS:, WORK:, OUTCOMES:, UNFINISHED:, NEXT:, SHORT:. После каждого заголовка пиши обычный русский текст без JSON и без Markdown. TOPICS — основные темы, WORK — подтверждённая работа, OUTCOMES — зафиксированные результаты, UNFINISHED — незавершённое, NEXT — рекомендации ИИ, SHORT — выжимка для карточки до 340 символов. Каждый из первых пяти разделов до 350 символов, весь ответ до 2100 символов. Обязательно закончи все шесть разделов. Не придумывай факты; если данных для отдельного раздела нет, оставь его пустым, сохрани только заголовок. Не пиши «Не зафиксировано», «Нет данных» или аналогичные заглушки.',
       questions:'Какие конкретные уточняющие вопросы по этой сессии стоит задать клиенту? Опирайся на её заметки и вложения; укажи, что требует проверки.',
       next:'Какие обоснованные следующие шаги можно предложить после этой сессии? Отделяй сделанное от предложений на будущую встречу.',
       gaps:'Что важного могло остаться невыясненным именно в этой сессии? Отдели факты из материалов от гипотез и предложи вопросы для проверки.'
@@ -346,7 +353,7 @@
       const addedUser=kind==='summary'?true:api?.appendSessionMessage?.(s.id,{id:uid('session-chat'),role:'user',text:userText,createdAt:Date.now()},{client:c,source:'session-ai-chat-user'});
       if(!addedUser){setStatus('Не удалось сохранить сообщение сессии.','error');return;}
       renderSessionChat(box,c,s);
-      sending=true;generate.disabled=true;saveResultsButton.disabled=true;input.disabled=true;sendBtn.disabled=true;hintButtons.forEach(btn=>btn.disabled=true);
+      sending=true;generate.disabled=true;clearResultsButton.disabled=true;saveResultsButton.disabled=true;input.disabled=true;sendBtn.disabled=true;hintButtons.forEach(btn=>btn.disabled=true);
       setStatus('ИИ изучает материалы этой сессии…','busy');
       try{
         const result=await ask(c,s,dlg,number,message,text=>setStatus(text,'busy'));
@@ -354,13 +361,14 @@
         if(kind==='summary'){
           const raw=String(result.text||'').trim();
           structured={};
-          const matches=[...raw.matchAll(/^\s*(?:#{1,6}\s*)?(?:\*\*)?(TOPICS|WORK|OUTCOMES|UNFINISHED|NEXT|SHORT)(?:\*\*)?\s*[:：](?:\*\*)?\s*/gim)];
+          const matches=[...raw.matchAll(/^\s*(?:#{1,6}\s*)?(?:\*\*)?(TOPICS|WORK|OUTCOMES|UNFINISHED|NEXT|SHORT)(?:\*\*)?\s*[:：](?:\*\*)?[^\S\r\n]*/gim)];
           for(let i=0;i<matches.length;i++){
             const m=matches[i],key=m[1].toLowerCase();
             structured[key]=raw.slice(m.index+m[0].length,i+1<matches.length?matches[i+1].index:raw.length).trim();
           }
-          if(fields.some(([key])=>typeof structured[key]!=='string'||!structured[key].trim()))throw Error('ИИ вернул неполные итоги. Предыдущие данные не изменены. Повторите формирование.');
-          structured=Object.fromEntries(fields.map(([key])=>[key,structured[key].trim()]));
+          if(fields.some(([key])=>typeof structured[key]!=='string'))throw Error('ИИ вернул неполные итоги. Предыдущие данные не изменены. Повторите формирование.');
+          structured=Object.fromEntries(fields.map(([key])=>{const value=structured[key].trim();return [key,/^(?:не зафиксировано|нет данных|недостаточно данных|не указано|не подтверждено|отсутствует)[.!\s]*$/iu.test(value)?'':value];}));
+          if(!Object.values(structured).some(Boolean))throw Error('В материалах не найдено содержательных итогов. Предыдущие данные не изменены.');
           structured.short=structured.short.slice(0,340);
           for(const [key] of fields)editors[key].value=structured[key];
           persistResults(structured);
@@ -377,7 +385,7 @@
             (result.notice?' '+result.notice:''),result.notice?.includes('не подтвердил')?'warning':'');
         }else setStatus((structured?'Итоги сохранены. ':'')+(result.notice||''),result.notice?.includes('не подтвердил')?'warning':'');
       }catch(err){console.warn('Session AI chat failed',err);setStatus(err?.message||'Не удалось получить ответ ИИ.','error');}
-      finally{sending=false;generate.disabled=false;saveResultsButton.disabled=false;input.disabled=false;sendBtn.disabled=false;hintButtons.forEach(btn=>btn.disabled=false);input.focus();}
+      finally{sending=false;generate.disabled=false;clearResultsButton.disabled=false;saveResultsButton.disabled=false;input.disabled=false;sendBtn.disabled=false;hintButtons.forEach(btn=>btn.disabled=false);input.focus();}
     };
     generate.onclick=()=>send('summary');
     hintButtons.forEach(btn=>btn.onclick=()=>{
