@@ -15,6 +15,8 @@
   let folderState=null;
   let backupState='offline', armed=false, revision=0, verifiedRevision=-1, syncError='';
   let missingReceipts=[];
+  let retryCount=0;
+  const transient=e=>e?.code==='ZBV_NOT_READY'||['NotReadableError','AbortError','NetworkError'].includes(e?.name)||/База или вложения недоступны|Операция с базой уже выполняется|Failed to fetch|Модуль шифрования недоступен/i.test(e?.message||'');
   const syncLabels={partial:'База сохранена и проверена; отсутствуют отдельные чеки',offline:'Папка не подключена или нет доступа',pending:'Есть несохранённые изменения',working:'Синхронизация выполняется',ready:'Данные синхронизированы',error:'Синхронизация не завершена',restore:'Найдена база — сначала восстановите её',locked:'Для этого компьютера требуется однократное подтверждение ключа'};
   function receiptDetails(data,ids){
     const entries=window.DiagnostikaPaymentReceipts?.receiptEntries?.(data)||[];
@@ -34,7 +36,7 @@
   function paintSync(value){
     const vault=window.DiagnostikaFolderVault,encrypted=location.hostname==='zabvenye.com'&&vault?.mode();
     const message=value==='ready'&&encrypted?'Записи базы зашифрованы, вложения сохранены':syncLabels[value];
-    const keyIcon=document.querySelector('#storageVaultKey');if(keyIcon){const good=Boolean(vault?.keyUnlocked())&&!['error','locked','offline'].includes(value);keyIcon.style.color=good?'#15803d':'#b42318';keyIcon.setAttribute('aria-label',good?'Ключ подтверждён':'Ключ не подтверждён');keyIcon.setAttribute('title',good?'Ключ подтверждён':'Ключ не подтверждён');const label=keyIcon.querySelector('span');if(label)label.textContent=good?'Ключ подтверждён автоматически':'Ключ не подтверждён';}
+    const keyIcon=document.querySelector('#storageVaultKey');if(keyIcon){const good=Boolean(vault?.keyUnlocked());keyIcon.style.color=good?'#15803d':'#b42318';keyIcon.setAttribute('aria-label',good?'Ключ подтверждён':'Ключ не подтверждён');keyIcon.setAttribute('title',good?'Ключ подтверждён':'Ключ не подтверждён');const label=keyIcon.querySelector('span');if(label)label.textContent=good?'Ключ подтверждён автоматически':'Ключ не подтверждён';}
     if(value==='ready'&&missingReceipts.length)value='partial';
     backupState=value;if(value!=='error')syncError='';
     for(const dot of document.querySelectorAll('.local-sync-dot')){
@@ -56,7 +58,7 @@
     if(!saved||canonical(saved)!==canonical(expected))throw Error('Проверка сохранённой базы не пройдена');
     folderState=saved;
   }
-  function markDirty(){revision++;if(armed&&rootHandle){if(!syncing)paintSync('pending');scheduleSync();}}
+  function markDirty(){revision++;retryCount=0;if(rootHandle&&armed){if(syncing){pendingSync=true;return;}paintSync('pending');scheduleSync();}}
 
 
   function writeCanonicalDatabase(value,source){
@@ -368,12 +370,14 @@
     const started=revision;paintSync("working");
     try{
       if(await protectedFolder()){if(!window.DiagnostikaFolderVault)throw Error('Модуль шифрования недоступен.');const result=await window.DiagnostikaFolderVault.sync(rootHandle,{ask:false});if(!result||result.restored)throw Error('Необходимо открыть базу вручную.');missingReceipts=[];}else{if(location.hostname==='zabvenye.com')throw Error('Сначала зашифруйте базу в разделе «Хранилище».');const snapshot=JSON.parse(JSON.stringify(state));await fullExport(snapshot);await verifyCore(snapshot);}
-      verifiedRevision=started;
+      retryCount=0;verifiedRevision=started;
       paintSync(revision===started?'ready':'pending');
       await updateStatus();
     }catch(e){
       if(e.code==='ZBV_KEY_REQUIRED'){armed=false;paintSync('locked');await updateStatus();return;}
-      armed=false;syncError=e.message||'Ошибка записи';paintSync('error');
+      const retry=transient(e)&&retryCount<5;
+      armed=retry;syncError=e.message||'Ошибка записи';paintSync('error');
+      if(retry){retryCount++;scheduleSync(Math.min(1000*2**(retryCount-1),15000));}
       console.warn('Синхронизация папки не выполнена',e);
       const status=document.querySelector('#storageStatus');if(status)status.textContent='Синхронизация не завершена: '+(e.message||'ошибка записи');
     }finally{
@@ -399,17 +403,17 @@
       }catch(e){armed=false;syncError=e.message||'Ошибка записи';paintSync('error');throw e;}
       finally{syncing=false;}
     },
-    finishEncrypted(){syncing=false;armed=true;missingReceipts=[];verifiedRevision=manualRevision;paintSync(revision===manualRevision?'ready':'pending');if(revision!==manualRevision)scheduleSync();void updateStatus().catch(()=>{});},
+    finishEncrypted(){syncing=false;armed=true;retryCount=0;missingReceipts=[];verifiedRevision=manualRevision;paintSync(revision===manualRevision?'ready':'pending');if(revision!==manualRevision)scheduleSync();void updateStatus().catch(()=>{});},
     async folderSelected(handle){rootHandle=handle;appHandle=null;folderState=null;armed=false;verifiedRevision=-1;paintSync('pending');await updateStatus();},
     resumeTrusted(){if(syncing||!rootHandle||armed)return;armed=true;paintSync('pending');scheduleSync();void updateStatus().catch(()=>{});},
     fail(error){syncing=false;armed=false;syncError=error?.message||'Ошибка записи';paintSync(error?.code==='ZBV_KEY_REQUIRED'?'locked':'error');},
     folderChanged(){window.DiagnostikaFolderVault?.lock();if(syncing)throw Error('Синхронизация уже выполняется');clearTimeout(syncTimer);armed=false;rootHandle=null;appHandle=null;folderState=null;missingReceipts=[];paintSync('offline');},
     attach:attachSyncDot
   });
-  function scheduleSync(){
+  function scheduleSync(delay=200){
     if(!armed||!rootHandle)return;
     clearTimeout(syncTimer);
-    syncTimer=setTimeout(doSync,450);
+    syncTimer=setTimeout(doSync,delay);
   }
 
   let btn=document.querySelector('#storageBtn');
@@ -656,15 +660,14 @@
     bus.on('db:written',detail=>{if(detail?.key==='diagnostika-web-v1')markDirty();});
     bus.on('file:created',detail=>{
       Promise.resolve().then(async()=>{
-        if(!rootHandle||!armed)return;
         markDirty();
       }).catch(e=>console.warn('Файл сохранён в браузере, но не скопирован в папку',e));
     });
 
     bus.on('file:deleted',detail=>{
       Promise.resolve().then(async()=>{
-        if(!rootHandle||!armed||!detail?.record)return;
-        await removeMirroredRecord(detail.record);markDirty();
+        markDirty();
+        if(rootHandle&&armed&&detail?.record)await removeMirroredRecord(detail.record);
       }).catch(e=>console.warn('Файл удалён из браузера, но зеркальная копия не удалена',e));
     });
 
