@@ -135,6 +135,9 @@ with db() as c:
     c.execute("CREATE TABLE IF NOT EXISTS legal_acceptance(user_id TEXT NOT NULL,version TEXT NOT NULL,accepted_at INTEGER NOT NULL,PRIMARY KEY(user_id,version))")
     if "language" not in {row[1] for row in c.execute("PRAGMA table_info(legal_acceptance)")}: c.execute("ALTER TABLE legal_acceptance ADD COLUMN language TEXT")
     c.execute("CREATE TABLE IF NOT EXISTS workspace_profiles(user_id TEXT PRIMARY KEY,revision INTEGER NOT NULL,profile TEXT NOT NULL,updated_at INTEGER NOT NULL)")
+    c.execute("CREATE TABLE IF NOT EXISTS intake_links(user_id TEXT PRIMARY KEY,token TEXT NOT NULL UNIQUE)")
+    c.execute("CREATE TABLE IF NOT EXISTS intake_inbox(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,created INTEGER NOT NULL,payload TEXT NOT NULL)")
+    c.execute("CREATE INDEX IF NOT EXISTS intake_owner_created ON intake_inbox(user_id,created)")
     c.execute("CREATE TABLE IF NOT EXISTS ai_token_metrics(user_id TEXT NOT NULL,day TEXT NOT NULL,area TEXT NOT NULL,model TEXT NOT NULL,reported INTEGER NOT NULL DEFAULT 0,input_tokens INTEGER NOT NULL DEFAULT 0,output_tokens INTEGER NOT NULL DEFAULT 0,cached_tokens INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(user_id,day,area,model))")
     c.execute("CREATE TABLE IF NOT EXISTS specialist_metrics(user_id TEXT PRIMARY KEY,client_count INTEGER,reported_at INTEGER)")
     c.execute("CREATE TABLE IF NOT EXISTS analytics_preferences(user_id TEXT PRIMARY KEY,enabled INTEGER NOT NULL,changed_at INTEGER NOT NULL)")
@@ -886,6 +889,66 @@ class Handler(BaseHTTPRequestHandler):
         c.execute("DELETE FROM sessions WHERE expires<=?",(now,))
         c.execute("INSERT INTO sessions VALUES(?,?,?)",(digest(t),u["id"],now+86400))
         return "__Host-zabvenye_account="+t+"; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=86400"
+    def intake(self,action):
+        if action=="public" and self.command=="GET":
+            token=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("token",[""])[0]
+            if not re.fullmatch(r"[A-Za-z0-9_-]{43}",token):raise Error(404,"Анкета недоступна")
+            with db() as c:
+                u=c.execute("SELECT u.* FROM users u JOIN intake_links l ON l.user_id=u.id WHERE l.token=? AND u.enabled=1 AND u.deleted=0 AND u.onboarding_required=0",(token,)).fetchone()
+                if not u:raise Error(404,"Анкета недоступна")
+                require_access(u)
+                if not json.loads(u["limits"]).get("forms"):raise Error(403,"Анкета недоступна")
+                return self.reply(200,{"name":" ".join(filter(None,[u["first_name"],u["last_name"]])),"sitekey":SITE if SECRET else ""})
+        if action=="submit" and self.command=="POST":
+            b=self.body(80000)
+            token=b.get("token","")
+            if not isinstance(token,str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",token):raise Error(404,"Анкета недоступна")
+            if not allowed("intake-submit:"+token,20,3600):raise Error(429,"Повторите позже")
+            if not SECRET or not captcha(b.get("captcha")):raise Error(400,"Подтвердите проверку безопасности")
+            if b.get("consent") is not True:raise Error(400,"Необходимо согласие на обработку и передачу ответов специалисту")
+            fields={"firstName":80,"lastName":80,"age":3,"city":120,"contactMethod":30,"contact":180,"request":5000,"duration":80,"impact":2,"previous":5000,"outcome":5000,"preferences":600,"additional":5000}
+            a=b.get("answers")
+            if not isinstance(a,dict):raise Error(400,"Некорректная анкета")
+            clean={}
+            for k,limit in fields.items():
+                v=a.get(k,"")
+                if not isinstance(v,str) or len(v)>limit:raise Error(400,"Некорректное поле анкеты")
+                clean[k]=v.strip()
+            if not all(clean[k] for k in ("firstName","contactMethod","contact","request")) or clean["contactMethod"] not in ("MAX","VK","Telegram","Телефон"):raise Error(400,"Заполните обязательные поля")
+            if clean["age"] and (not clean["age"].isdigit() or not 1<=int(clean["age"])<=120):raise Error(400,"Некорректный возраст")
+            if clean["impact"] and clean["impact"] not in tuple(str(i) for i in range(1,11)):raise Error(400,"Некорректная оценка")
+            ident=b.get("id","")
+            if not isinstance(ident,str) or not re.fullmatch(r"[a-f0-9-]{36}",ident):raise Error(400,"Некорректный номер анкеты")
+            now=int(time.time())
+            with db() as c:
+                c.execute("BEGIN IMMEDIATE")
+                u=c.execute("SELECT u.* FROM users u JOIN intake_links l ON l.user_id=u.id WHERE l.token=? AND u.enabled=1 AND u.deleted=0 AND u.onboarding_required=0",(token,)).fetchone()
+                if not u:raise Error(404,"Анкета недоступна")
+                require_access(u)
+                if not json.loads(u["limits"]).get("forms"):raise Error(403,"Анкета недоступна")
+                old=c.execute("SELECT user_id FROM intake_inbox WHERE id=?",(ident,)).fetchone()
+                if old:
+                    if old[0]!=u["id"]:raise Error(409,"Номер анкеты уже используется")
+                    return self.reply(200,{"ok":True})
+                if c.execute("SELECT count(*) FROM intake_inbox WHERE user_id=?",(u["id"],)).fetchone()[0]>=200:raise Error(503,"Приём анкет временно приостановлен")
+                c.execute("INSERT INTO intake_inbox VALUES(?,?,?,?)",(ident,u["id"],now,json.dumps(clean,ensure_ascii=False)))
+                queue_notification(c,u["id"],"intake",now,ident="intake-"+ident,title="Новая анкета клиента",body="Получена новая анкета знакомства. Откройте рабочее пространство ZABVENYE для просмотра ответов.")
+            return self.reply(200,{"ok":True})
+        if action=="link" and self.command=="POST":
+            self.body()
+            with db() as c:
+                u=self.user(c)
+                if u["onboarding_required"] or not json.loads(u["limits"]).get("forms"):raise Error(403,"Анкеты недоступны")
+                c.execute("INSERT OR IGNORE INTO intake_links VALUES(?,?)",(u["id"],secrets.token_urlsafe(32)))
+                token=c.execute("SELECT token FROM intake_links WHERE user_id=?",(u["id"],)).fetchone()[0]
+                return self.reply(200,{"url":ORIGIN+"/account/intake#"+token,"email":u["email"]})
+        if action=="inbox" and self.command=="GET":
+            with db() as c:
+                u=self.user(c)
+                rows=c.execute("SELECT id,created,payload FROM intake_inbox WHERE user_id=? ORDER BY created LIMIT 200",(u["id"],)).fetchall()
+                return self.reply(200,{"items":[{"id":r["id"],"created":r["created"],"answers":json.loads(r["payload"])} for r in rows]})
+        raise Error(404,"Не найдено")
+
     def dispatch(self):
         if self.command=="GET" and urllib.parse.urlsplit(self.path).path=="/account/api/admin/ai-provider":
             with db() as c:self.user(c,admin=True,touch=False)
@@ -894,12 +957,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200,provider_ai_finance(int(raw)))
 
         path=urllib.parse.urlsplit(self.path).path.rstrip("/")
+        if path.startswith("/account/api/intake/"):
+            return self.intake(path.rsplit("/",1)[-1])
         if self.command=="GET":
             if path=="/account/license":
                 q=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
                 return self.reply(200,license_page(q.get("lang",["ru"])[0]),ctype="text/html")
             if path in ("/account/mascot-guide.webp","/account/mascot-pricing.webp","/account/zabvenye-orb.webp"):
                 return self.reply(200,(Path(__file__).parent/path.rsplit("/",1)[-1]).read_bytes(),ctype="image/webp")
+            if path in ("/account/intake","/account/intake.js","/account/intake.css"):
+                file={"intake":"intake.html","intake.js":"intake.js","intake.css":"intake.css"}[path.rsplit("/",1)[-1]]
+                typ={"intake.html":"text/html","intake.js":"application/javascript","intake.css":"text/css"}[file]
+                return self.reply(200,(Path(__file__).parent/file).read_bytes(),ctype=typ)
             if path in ("/account","/account/ui.js","/account/ui.css"):
                 file={" /account":"index.html"}.get(" "+path, path.rsplit("/",1)[-1])
                 typ={"index.html":"text/html","ui.js":"application/javascript","ui.css":"text/css"}[file]
@@ -1280,7 +1349,7 @@ class Handler(BaseHTTPRequestHandler):
                 uid=target["id"]
                 audit(c,u["id"],"purge",uid,{"account":{"from":"Архивирован","to":"Удалён окончательно"}})
                 c.execute("INSERT INTO specialist_tombstones VALUES(?,?,?)",(uid,b["id"],int(time.time())))
-                for table in ("sessions","ai_usage","ai_token_metrics","specialist_metrics","specialist_days","analytics_preferences","analytics_snapshots","analytics_daily","analytics_batches","subscription_reminders","trial_usage","trial_clients","legal_acceptance","workspace_profiles","vault_recovery","password_resets","welcome_mail","account_notifications"):
+                for table in ("intake_links","intake_inbox","sessions","ai_usage","ai_token_metrics","specialist_metrics","specialist_days","analytics_preferences","analytics_snapshots","analytics_daily","analytics_batches","subscription_reminders","trial_usage","trial_clients","legal_acceptance","workspace_profiles","vault_recovery","password_resets","welcome_mail","account_notifications"):
                     c.execute("DELETE FROM "+table+" WHERE user_id=?",(uid,))
                 c.execute("DELETE FROM users WHERE id=?",(uid,))
                 payload={"ok":True}
