@@ -293,7 +293,6 @@
     .account-review-list{display:grid;gap:6px}.account-review-item{position:relative;padding:9px 32px 9px 10px;border:1px solid #dce5ee;border-radius:10px;background:#fff}
     .account-review-author{font-size:11px;font-weight:900;color:#31506f;margin-bottom:4px}.account-review-text{font-size:11.5px;line-height:1.4;color:#455a70;white-space:pre-wrap;overflow-wrap:anywhere}
     .account-review-delete{position:absolute;right:6px;top:6px;width:24px;height:24px;border:0;border-radius:7px;background:#fff1f1;color:#b33;font-weight:900;cursor:pointer}.account-review-empty{padding:8px;text-align:center;color:#8a9aad;font-size:11px}
-    .settings-account-content #formIntegrationsBtn{width:100%!important;min-width:0!important;height:42px!important;margin:2px 0 0!important;box-sizing:border-box!important}
     .avatar-editor-dialog{border:0;padding:0;background:transparent;max-width:calc(100vw - 20px)}.avatar-editor-dialog::backdrop{background:rgba(15,23,42,.44);backdrop-filter:blur(4px)}
     .avatar-editor-card{width:min(390px,calc(100vw - 28px));background:#fff;border:1px solid #d7e0e9;border-radius:18px;box-shadow:0 24px 70px rgba(15,23,42,.34);padding:18px;box-sizing:border-box;color:#26384b}
     .avatar-editor-title{font-size:17px;font-weight:900;text-align:center;margin-bottom:6px}.avatar-editor-hint{font-size:11.5px;line-height:1.4;color:#6e7f92;text-align:center;margin-bottom:14px}
