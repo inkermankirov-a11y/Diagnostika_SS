@@ -375,7 +375,7 @@ function openSessionEditor(c,s,number){
 
   const mediaBlock=document.createElement('section');mediaBlock.className='session-media-editor';
   const mediaHead=document.createElement('div');mediaHead.className='session-media-head';
-  const mediaTitle=document.createElement('div');mediaTitle.innerHTML='<strong>Материалы сессии</strong><span>Аудио, видео, изображения, транскрипты и документы</span>';
+  const mediaTitle=document.createElement('div');mediaTitle.innerHTML='<strong>Материалы сессии</strong><span>Аудио, видео, изображения, транскрибации и документы</span>';
   const addLabel=document.createElement('label');addLabel.className='session-media-add';addLabel.textContent='+ Добавить файлы';
   const fileInput=document.createElement('input');fileInput.type='file';fileInput.multiple=true;fileInput.hidden=true;
   fileInput.accept='audio/*,video/*,image/*,.txt,.md,.rtf,.pdf,.doc,.docx,.odt,.srt,.vtt,.csv,.json';
