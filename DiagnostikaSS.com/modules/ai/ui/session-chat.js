@@ -33,7 +33,7 @@
     return Array.isArray(hist)?hist:[];
   }
   function linkedRequest(c,s,dlg){
-    const selected=dlg?.querySelector('.session-edit-grid select')?.value||s.requestId||'';
+    const selected=dlg?.querySelector('.session-edit-grid select:not(.session-format-select)')?.value||s.requestId||'';
     return (c?.requests||[]).find(r=>String(r.id)===String(selected))||null;
   }
   function sanitizeRequest(r){
@@ -56,8 +56,7 @@
     };
   }
   function buildSessionContext(c,s,dlg,number,materials={texts:[],images:[],skipped:[],count:0}){
-    let base={};
-    try{base=window.DiagnostikaClientAIChat?.buildContext?.(c)||{};}catch(_){}
+    const base={};
     const req=linkedRequest(c,s,dlg);
     const notesInput=dlg?.querySelector('.session-edit-text');
     const planInput=dlg?.querySelector('.session-plan-editor-text');
@@ -65,10 +64,7 @@
     const formatSelect=dlg?.querySelector('.session-format-select');
     const formatOther=dlg?.querySelector('.session-format-other');
     return {
-      profile:base.profile||{
-        name:c.name||'',city:c.city||'',age:c.age||'',birth:c.birth||'',gender:c.gender||'',country:c.country||'',
-        initialProblem:c.initialProblem||'',mainRequest:c.mainRequest||'',desiredOutcome:c.desiredOutcome||''
-      },
+      profile:{initialProblem:clip(c.initialProblem,1200),desiredOutcome:clip(req?.desiredOutcome||req?.desiredResult||req?.goal||c.desiredOutcome,1500)},
       questionnaires:[],
       requests:req?[sanitizeRequest(req)]:[],
       sessions:[{
@@ -104,16 +100,20 @@
   }
   async function ask(c,s,dlg,number,message,onProgress=()=>{}){
     onProgress('Читаю вложения этой сессии…');
+    const recommendationRequest=message.startsWith('Сформируй только рекомендации');
+    const current=window.DiagnostikaSessions?.get?.(s.id,c)||s;
+    const saved=current.aiSessionResults||{};
+    const hasSummary=['topics','work','outcomes','unfinished'].some(k=>String(saved[k]||'').trim());
+    const summaryOnly=recommendationRequest&&hasSummary;
     let materials={texts:[],images:[],skipped:[],count:0};
     try{
-      materials=await window.DiagnostikaSessionMaterials?.collect?.(s.id,c.id)||materials;
+      if(!summaryOnly)materials=await window.DiagnostikaSessionMaterials?.collect?.(s.id,c.id)||materials;
     }catch(error){
       materials.skipped.push({name:'Вложения',reason:error?.message||'Не удалось прочитать вложения'});
     }
     const reviewRequest=message.includes('REVIEW_EPISODES_V1');
     const structuredRequest=message.includes('TOPICS:');
-    const recommendationRequest=message.startsWith('Сформируй только рекомендации');
-    if((structuredRequest||reviewRequest||recommendationRequest)&&!materials.texts.some(file=>String(file?.content||'').trim()))throw Error('Для формирования итогов загрузите непустую текстовую транскрибацию сессии. Итоги не изменены.');
+    if((structuredRequest||reviewRequest||(recommendationRequest&&!summaryOnly))&&!materials.texts.some(file=>String(file?.content||'').trim()))throw Error('Для формирования итогов загрузите непустую текстовую транскрибацию сессии. Итоги не изменены.');
     const history=(structuredRequest||reviewRequest||recommendationRequest)?[]:sessionChat(s,c).slice(0,-1).slice(-12).map(m=>({role:m.role,text:m.text}));
     const attachmentCount=materials.texts.length+materials.images.length;
     const ignoredCount=materials.skipped.length;
@@ -124,16 +124,22 @@
       :ignoredCount?'Не удалось прочитать часть вложений; анализирую доступные заметки…'
         :'Вложений нет, анализирую текущую сессию…');
     const payload={
-      accessKey:getAccessKey(),clientId:String(c.id||''),clientName:c.name||'',
+      accessKey:getAccessKey(),clientId:String(c.id||''),clientName:'Клиент',
       message:'ЧАТ ПО СЕССИИ №'+(number||'')+
         '. Отвечай исключительно по материалам этой сессии; не приписывай этой сессии действия из общей истории клиента. '+
         'Если вопрос о том, что было проведено, опирайся на приложенную расшифровку и заметки, а не на планы или предположения. '+
         'Если нет подтверждённых данных, сообщи об этом. '+(structuredRequest?'Верни все шесть текстовых разделов согласно запросу, без JSON. ':reviewRequest||recommendationRequest?'Следуй формату конкретного задания; не добавляй посторонние разделы. ':'')+
         'Предложения для следующей встречи помечай как рекомендации, а не как выполненную работу.\n\nВопрос специалиста: '+message,
       clientContext:buildSessionContext(c,s,dlg,number,materials),chatHistory:history,
+      aiTask:reviewRequest?'session-review':structuredRequest?'session-summary':recommendationRequest?'session-recommendations':'session-chat',
       sessionAttachmentImages:materials.images.map(({name,mimeType,dataUrl})=>({name,mimeType,dataUrl})),
       sessionId:String(s.id||''),sessionNumber:number||''
     };
+    if(structuredRequest||reviewRequest||recommendationRequest){
+      payload.sessionAttachmentImages=[];
+      payload.clientContext.sessionAttachments.imageNames=[];
+      if(summaryOnly){payload.clientContext.sessions[0].plan='';payload.clientContext.sessions[0].notes=clip(payload.clientContext.sessions[0].notes,1500);}
+    }
     const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),90000);
     try{
       onProgress('ИИ анализирует данные выбранной сессии…');
@@ -145,7 +151,7 @@
       if(data?.incomplete===true)throw Error('ИИ не завершил ответ: '+(data.reason||'достигнут лимит генерации')+'. Сохранённые данные не изменены.');
       const text=replyText(data);if(!text)throw new Error('ИИ не вернул текст ответа.');
       const processedImages=Number(data?.processedImageCount)||0;
-      const notice=materials.images.length&&!processedImages
+      const notice=summaryOnly?'Использованы сохранённые итоги сессии.':payload.sessionAttachmentImages.length&&!processedImages
         ?'Изображения получены, но серверный ИИ не подтвердил их анализ. Нужно обновить обработчик n8n.'
         :materials.skipped.length
           ?'Не удалось обработать '+materials.skipped.length+' вложений. Проверьте форматы или размер.'
@@ -366,7 +372,7 @@
       const controls=[reviewGenerate,reviewClear,generate,saveResultsButton,clearResultsButton,recGenerate,recSave,recClear,sendBtn,...hintButtons];
       controls.forEach(b=>b.disabled=true);
       try{
-        const result=await ask(c,s,dlg,number,'REVIEW_EPISODES_V1. Проведи критический профессиональный самоанализ специалиста по транскрибации конкретной сессии, учитывая запрос, цель, диагностику и план. Найди максимально возможное число различных значимых эпизодов, не придумывай ошибки ради количества. Различай гипотезу и подтверждённое наблюдение. Не делай вывод о вреде или неэффективности без основания; учитывай неизвестный контекст метода. Для каждого эпизода приведи короткую точную цитату из транскрибации и название файла, объясни возможное влияние и предложи конкретную альтернативную фразу или действие. Не приписывай клиенту слова специалиста. Если обоснованных замечаний нет, ответь NONE. Иначе строго повторяй четыре строки на каждый эпизод: ERROR: описание; EVIDENCE: цитата и файл; IMPACT: объяснение; ALTERNATIVE: конкретная альтернатива. Каждый заголовок с новой строки. Без JSON, Markdown и вступлений. Пиши компактно: описание до 100 символов, цитата до 140, объяснение до 130, альтернатива до 160. Сначала наиболее значимые эпизоды; не начинай новый эпизод, если не можешь завершить его. После последнего эпизода отдельной строкой END.',t=>{reviewStatus.textContent=t;});
+        const result=await ask(c,s,dlg,number,'REVIEW_EPISODES_V1. Проведи критический профессиональный самоанализ специалиста по транскрибации конкретной сессии, учитывая запрос, цель, диагностику и план. Выбери не более пяти наиболее значимых различных эпизодов за всю доступную транскрибацию. Если их меньше, верни меньше. Не придумывай ошибки ради количества. Различай гипотезу и подтверждённое наблюдение. Не делай вывод о вреде или неэффективности без основания; учитывай неизвестный контекст метода. Для каждого эпизода приведи короткую точную цитату из транскрибации и название файла, объясни возможное влияние и предложи конкретную альтернативную фразу или действие. Не приписывай клиенту слова специалиста. Если обоснованных замечаний нет, ответь NONE. Иначе строго повторяй четыре строки на каждый эпизод: ERROR: описание; EVIDENCE: цитата и файл; IMPACT: объяснение; ALTERNATIVE: конкретная альтернатива. Каждый заголовок с новой строки. Без JSON, Markdown и вступлений. Пиши компактно: описание до 100 символов, цитата до 140, объяснение до 130, альтернатива до 160. Сначала наиболее значимые эпизоды; не начинай новый эпизод, если не можешь завершить его. После последнего эпизода отдельной строкой END.',t=>{reviewStatus.textContent=t;});
         const raw=String(result.text||'').trim();
         if(/^NONE[.!\s]*$/i.test(raw)){saveReview([]);reviewStatus.textContent='Обоснованных замечаний в доступных материалах не выявлено.';return;}
         const matches=[...raw.matchAll(/^[ \t]*(?:#{1,6}[ \t]+)?(?:[-*][ \t]+|\d+[.)][ \t]+)?(?:\*\*)?(ERROR|EVIDENCE|IMPACT|ALTERNATIVE)(?:\*\*)?[ \t]*[:：](?:\*\*)?[ \t]*/gim)];
@@ -380,7 +386,7 @@
         if(!complete.length)throw Error('ИИ не завершил ни одного эпизода. Предыдущий разбор не изменён.');
         const partial=!finished||complete.length!==rows.length;
         if(partial&&reviewRows.length){reviewStatus.textContent='Получен неполный анализ. Ранее сохранённый разбор оставлен без изменений.';return;}
-        saveReview(complete);reviewStatus.textContent=(partial?'Частичный анализ: ':'Выявлено эпизодов: ')+complete.length+'. '+(result.notice||'');
+        const limited=complete.slice(0,5);saveReview(limited);reviewStatus.textContent=(partial?'Частичный анализ: ':'Выявлено эпизодов: ')+limited.length+'. '+(result.notice||'');
       }catch(e){reviewStatus.textContent=e.message||'Не удалось провести анализ.';}finally{sending=false;controls.forEach(b=>b.disabled=false);}
     };
     const readingStyle=document.createElement('style');
