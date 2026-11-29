@@ -32,8 +32,21 @@
   if(envelope)raw=JSON.stringify({...JSON.parse(raw),recovery:envelope});
   if(canonical(await cryptoApi().openDatabase(raw,secret))!==canonical(pkg))throw Error('Проверка ZBV не пройдена.');
   const check=await file(dir,NAME);if(expected===null&&check||expected!==null&&(!check||await (await check.getFile()).text()!==expected))throw Error('Файл изменился во время шифрования.');
-  const handle=check||await dir.getFileHandle(NAME,{create:true});
-  await cryptoApi().writeDatabase(handle,raw,secret);return raw;
+  // Stage only encrypted metadata; unchanged attachment blobs are reused by media.build.
+  const stage=await dir.getFileHandle('database.pending.zbv',{create:true});
+  await cryptoApi().writeDatabase(stage,raw,secret);
+  if(expected!==null){
+   const previous=await dir.getFileHandle('database.previous.zbv',{create:true});
+   const writer=await previous.createWritable({keepExistingData:false});
+   try{await writer.write(expected);await writer.close()}catch(e){try{await writer.abort()}catch{}throw e}
+   if(await (await previous.getFile()).text()!==expected)throw Error('Проверка предыдущей копии не пройдена.');
+  }
+  const latest=await file(dir,NAME);
+  if(expected===null&&latest||expected!==null&&(!latest||await (await latest.getFile()).text()!==expected))throw Error('Файл изменился во время подготовки записи.');
+  const handle=latest||await dir.getFileHandle(NAME,{create:true});
+  await cryptoApi().writeDatabase(handle,raw,secret);
+  try{await dir.removeEntry('database.pending.zbv')}catch{}
+  return raw;
  }
  // Trusted-device key storage. The non-extractable wrapping key is kept in
  // this browser's IndexedDB, never in the portable file or localStorage.
@@ -82,7 +95,8 @@
  }
  async function run(fn){if(busy)throw Error('Операция с базой уже выполняется.');busy=true;try{return navigator.locks?await navigator.locks.request('zabvenye-folder-vault',fn):await fn()}finally{busy=false}}
  async function currentData(){
-  const state=db()?.readState();if(!Array.isArray(state?.clients)||!files()?.list)throw Error('База или вложения недоступны.');
+  await window.DiagnostikaPlatform?.ready;
+  const state=db()?.readState();if(!Array.isArray(state?.clients)||!files()?.list){const e=Error('База или вложения недоступны.');e.code='ZBV_NOT_READY';throw e;}
   return {state,records:await files().list({})};
  }
  const isEmpty=d=>empty({state:d.state,files:d.records});
