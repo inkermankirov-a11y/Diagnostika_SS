@@ -372,7 +372,10 @@
     }catch(_){}
     const context=buildFullContext(c,base);
     const instruction='Используй весь переданный контекст клиента за всё время работы, включая старые запросы, сессии и заметки специалиста. Сравнивай данные по времени и отмечай прогресс, откат или повторение паттернов только там, где это подтверждается данными. Отделяй факты и заметки специалиста от своих гипотез; не выдумывай отсутствующие данные. ';
-    return {...payload,clientContext:context,message:instruction+String(payload.message||'')};
+    delete context.historicalRequests;delete context.specialistNotes;
+    for(const k of ['name','phone','email','vk','telegram','max','birth','city','country'])delete context.profile[k];
+    if(context.longitudinal?.timeline)context.longitudinal.timeline=context.longitudinal.timeline.map(({kind,at,requestId,sessionId})=>({kind,at,requestId,sessionId}));
+    return {...payload,clientName:'Клиент',clientContext:context,message:instruction+String(payload.message||'')};
   }
 
   const EXTRA_PROMPTS=[
