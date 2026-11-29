@@ -109,7 +109,8 @@
   }
   function attach(){
     const panel=document.querySelector('#settingsPanel'),after=panel?.querySelector('.settings-interface-content');
-    document.getElementById('formIntegrationsBtn')?.remove();
+    document.querySelectorAll('#formIntegrationsBtn,#formIntegrationsDialog').forEach(el=>el.remove());
+    panel?.querySelectorAll('button').forEach(el=>{if(el.textContent.trim()==='Анкеты / формы')el.remove()});
     if(!after||document.getElementById('nativeIntakeBtn'))return;
     const b=document.createElement('button');b.type='button';b.id='nativeIntakeBtn';b.className='settings-section-btn';b.textContent='Анкеты';b.onclick=open;after.insertAdjacentElement('afterend',b);
   }
@@ -118,6 +119,10 @@
   window.addEventListener('diagnostika:workspace-account-status',e=>{accountChanged(e.detail?.profile);if(profile)void sync();});
   window.addEventListener('focus',()=>void sync());document.addEventListener('visibilitychange',()=>{if(!document.hidden)void sync();});
   attach();setTimeout(attach,500);setTimeout(attach,2000);
+  window.addEventListener('diagnostika:settings-visibility',attach);
+  // Cached legacy scripts can finish asynchronously after the native menu mounts.
+  const panel=document.getElementById('settingsPanel');
+  if(panel)new MutationObserver(attach).observe(panel,{childList:true,subtree:true});
   request('/account/api/me').then(p=>{accountChanged(p);void sync();}).catch(()=>{});
   setInterval(()=>{if(!document.hidden)void sync();},60000);
 })();
