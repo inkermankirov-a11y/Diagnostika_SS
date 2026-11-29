@@ -580,6 +580,29 @@
       });
     }
 
+    // Calendar appointments may exist before a request or planned session is created.
+    // Keep them visible without creating a session just to show a notification.
+    for(const event of calendarEventsForClient(c)){
+      if(calendarEventDone(event)||/^(cancelled|canceled|отменено|отменена)$/i.test(String(event?.status||'').trim()))continue;
+      const beacon=upcomingBeaconKind(event);
+      if(beacon==='reminder')continue;
+      const label=String(event.type||event.title||'Запись').trim();
+      const kind=beacon==='diagnosis'?'diagnosis':beacon==='session'?'session':beacon==='free-consultation'?'consultation':notificationKindFromLabel(label);
+      const eventId=String(event.id||'');
+      if(!eventId)continue;
+      const linked=(c.sessions||[]).find(session=>
+        (event.sessionId&&String(session.id)===String(event.sessionId))||
+        String(session.calendarEventId||'')===eventId);
+      if(linked)continue;
+      const time=calendarEventStartTime(event);
+      if(!Number.isFinite(time))continue;
+      items.push({
+        key:'calendar:'+eventId,kind,overdue:time<now,time,event,
+        title:String(event.title||label),when:calendarEventDateLabel(event),
+        text:String(event.note||event.requestTitle||'').trim()
+      });
+    }
+
     return items.sort((a,b)=>{
       if(a.overdue!==b.overdue)return a.overdue?-1:1;
       if(a.time!==b.time)return a.time-b.time;
@@ -674,7 +697,15 @@
     const done=document.createElement('button');done.type='button';done.className='hd-notification-complete hd-notification-icon-btn';done.setAttribute('aria-label','Проведено');done.title='Проведено';done.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 9.2 17 19 7"/></svg>';done.onclick=e=>{e.stopPropagation();sessionNotificationAction('completePlanned',session.id);};
     const move=document.createElement('button');move.type='button';move.className='hd-notification-move hd-notification-icon-btn';move.setAttribute('aria-label','Перенести');move.title='Перенести';move.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M8 3.5v4M16 3.5v4M4 9.5h16M8 13h2M12 13h2M16 13h1M8 16h2M12 16h2"/></svg>';move.onclick=e=>{e.stopPropagation();sessionNotificationAction('reschedulePlanned',session.id);};
     const remove=document.createElement('button');remove.type='button';remove.className='hd-notification-delete hd-notification-icon-btn';remove.setAttribute('aria-label','Удалить');remove.title='Удалить';remove.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M7 7l1 13h8l1-13M10 10.5v6M14 10.5v6"/></svg>';remove.onclick=e=>{e.stopPropagation();sessionNotificationAction('deletePlanned',session.id);};
-    actions.append(done,move,remove);
+    if(session)actions.append(done,move,remove);
+    else{
+      // An unlinked appointment is a calendar record, not a therapy session.
+      // Open its original editor rather than acting on a nonexistent session.
+      move.setAttribute('aria-label','Открыть в календаре');
+      move.title='Открыть в календаре';
+      move.onclick=e=>{e.stopPropagation();openReminderCalendar(item.event);};
+      actions.append(move);
+    }
     card.append(head,title,when,text,actions);
     return card;
   }
