@@ -331,13 +331,13 @@ function openSessionEditor(c,s,number){
     planRichHtml=html;planRichBase=text;
   });
   {
-    const aiBtn=document.createElement('button');aiBtn.type='button';aiBtn.className='session-plan-ai-btn';aiBtn.textContent='Сформировать план';
+    const aiBtn=document.createElement('button');aiBtn.type='button';aiBtn.className='session-plan-ai-btn';aiBtn.textContent='Сформировать';
     const aiStatus=document.createElement('div');aiStatus.className='session-plan-editor-hint';aiStatus.setAttribute('role','status');
-    const savePlan=document.createElement('button');savePlan.type='button';savePlan.textContent='Сохранить план';
-    const clearPlan=document.createElement('button');clearPlan.type='button';clearPlan.textContent='Очистить план';
+    const savePlan=document.createElement('button');savePlan.type='button';savePlan.textContent='Сохранить';
+    const clearPlan=document.createElement('button');clearPlan.type='button';clearPlan.textContent='Очистить';
     const styleAction=(button,bg,border)=>{button.style.cssText='min-height:36px;padding:8px 14px;border:1px solid '+border+';border-radius:6px;background:'+bg+';color:#fff;font:700 12px system-ui;cursor:pointer';};
     styleAction(aiBtn,'#245d99','#194d83');styleAction(savePlan,'#27834d','#1b6c3e');styleAction(clearPlan,'#a63e3e','#873232');
-    planRichRow.style.cssText='display:flex;flex-wrap:wrap;gap:6px;align-items:center';
+    planRichRow.style.cssText='display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-start!important';
     planRichRow.prepend(aiBtn,savePlan,clearPlan);planBlock.append(aiStatus);
     const persistPlan=(text,html)=>{
       const api=window.DiagnostikaSessions;
