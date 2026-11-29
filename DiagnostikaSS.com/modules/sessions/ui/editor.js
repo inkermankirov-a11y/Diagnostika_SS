@@ -402,7 +402,18 @@ function openSessionEditor(c,s,number){
   mediaBlock.append(mediaHead,drop,mediaList);
 
   const refreshMedia=async()=>{
-    const files=await (filesApi()?.list?.({sessionId:s.id})||[]);
+    mediaList.textContent='Загрузка материалов…';
+    let files;
+    try{
+      const service=window.DiagnostikaPlatform?.services?.files;
+      if(!service?.list)throw Error('Хранилище файлов ещё не готово.');
+      files=await service.list({sessionId:s.id,clientId:c.id});
+    }catch(error){
+      mediaList.replaceChildren();
+      const msg=document.createElement('div');msg.textContent='Не удалось прочитать материалы: '+(error.message||'ошибка хранилища');
+      const retry=document.createElement('button');retry.type='button';retry.textContent='Повторить';retry.onclick=refreshMedia;
+      mediaList.append(msg,retry);return;
+    }
     mediaList.innerHTML='';
     if(!files.length){mediaList.innerHTML='<div class="session-media-empty">Файлов пока нет</div>';return;}
     files.forEach(rec=>mediaList.appendChild(makeAttachmentChip(rec,true,refreshMedia)));
@@ -524,6 +535,7 @@ function openSessionEditor(c,s,number){
   addSection('review','Мои ошибки',[]);
   addSection('notes','Заметки',[notesLabel,notesRichRow,ta,notesInline.view]);
   addSection('materials','Материалы',[youtubeBlock,mediaBlock,localHint]);
+  buttons.get('materials')?.addEventListener('click',()=>refreshMedia());
   addSection('ai','ИИ-помощник',[]);
   // Keep the legacy plain input hidden when the rich editor is available.
   if(richHelper)ta.classList.add('session-rich-original-input');
