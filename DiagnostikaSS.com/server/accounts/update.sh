@@ -16,6 +16,16 @@ trap 'rm -rf "$work"' EXIT
 rev=$(git -C "$ROOT" rev-parse HEAD)
 mkdir "$work/new" "$work/test"
 changed=0
+# Install audited crypto library into the mounted application directory using the same image as the running service.
+image=$(docker inspect -f '{{.Image}}' zabvenye-accounts)
+if ! docker exec zabvenye-accounts python -c 'import sys; sys.path.insert(0,"/app/intake-deps"); from cryptography.hazmat.primitives.ciphers.aead import AESGCM' >/dev/null 2>&1; then
+  mkdir -p "$work/deps"
+  docker run --rm --user 0:0 -v "$work/deps:/deps" "$image" python -m pip install --no-cache-dir --only-binary=:all: --target /deps "cryptography>=44,<47"
+  chmod -R a+rX "$work/deps"
+  test ! -e "$APP/intake-deps" || mv "$APP/intake-deps" "$APP/intake-deps.old.$(date +%s)"
+  mv "$work/deps" "$APP/intake-deps"
+  changed=1
+fi
 for f in mascot-guide.webp mascot-pricing.webp zabvenye-orb.webp ui.css ui.js index.html service.py intake.html intake.css intake.js; do
   git -C "$ROOT" show "$rev:DiagnostikaSS.com/server/accounts/$f" > "$work/new/$f"
   test -s "$work/new/$f"
@@ -62,7 +72,7 @@ PY
   docker restart zabvenye-accounts >/dev/null
   ready=0
   for attempt in $(seq 1 15); do
-    if docker exec zabvenye-accounts python -c 'import urllib.request; assert urllib.request.urlopen("http://127.0.0.1:8080/account/api/config",timeout=2).status==200; assert urllib.request.urlopen("http://127.0.0.1:8080/account/mascot-guide.webp",timeout=2).read(4)==b"RIFF"; assert urllib.request.urlopen("http://127.0.0.1:8080/account/mascot-pricing.webp",timeout=2).read(4)==b"RIFF"; assert urllib.request.urlopen("http://127.0.0.1:8080/account/zabvenye-orb.webp",timeout=2).read(4)==b"RIFF"' >/dev/null 2>&1; then ready=1; break; fi
+    if docker exec zabvenye-accounts python -c 'import urllib.request; assert urllib.request.urlopen("http://127.0.0.1:8080/account/api/config",timeout=2).status==200; assert urllib.request.urlopen("http://127.0.0.1:8080/account/intake",timeout=2).status==200; assert urllib.request.urlopen("http://127.0.0.1:8080/account/intake.js",timeout=2).status==200; assert urllib.request.urlopen("http://127.0.0.1:8080/account/intake.css",timeout=2).status==200; assert urllib.request.urlopen("http://127.0.0.1:8080/account/mascot-guide.webp",timeout=2).read(4)==b"RIFF"; assert urllib.request.urlopen("http://127.0.0.1:8080/account/mascot-pricing.webp",timeout=2).read(4)==b"RIFF"; assert urllib.request.urlopen("http://127.0.0.1:8080/account/zabvenye-orb.webp",timeout=2).read(4)==b"RIFF"' >/dev/null 2>&1; then ready=1; break; fi
     sleep 2
   done
   test "$ready" = 1 || { echo "Account service failed health check. Backup: $BACK"; exit 1; }
