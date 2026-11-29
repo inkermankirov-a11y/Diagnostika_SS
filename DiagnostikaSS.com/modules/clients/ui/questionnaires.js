@@ -6,9 +6,9 @@
 
   const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
   const sourceType=s=>String(s||'').toLowerCase();
-  const labelSource=s=>sourceType(s)==='google'?'Google Forms':sourceType(s)==='manual'?'Ручная анкета':'Яндекс Форма';
-  const badgeText=s=>sourceType(s)==='google'?'Google':sourceType(s)==='manual'?'Вручную':'Яндекс';
-  const badgeClass=s=>sourceType(s)==='google'?'cq-source-google':sourceType(s)==='manual'?'cq-source-manual':'cq-source-yandex';
+  const labelSource=s=>sourceType(s)==='zabvenye'?'ZABVENYE — Анкета знакомства':sourceType(s)==='google'?'Google Forms':sourceType(s)==='manual'?'Ручная анкета':'Яндекс Форма';
+  const badgeText=s=>sourceType(s)==='zabvenye'?'ZABVENYE':sourceType(s)==='google'?'Google':sourceType(s)==='manual'?'Вручную':'Яндекс';
+  const badgeClass=s=>sourceType(s)==='zabvenye'?'cq-source-manual':sourceType(s)==='google'?'cq-source-google':sourceType(s)==='manual'?'cq-source-manual':'cq-source-yandex';
   let selectedId=null;
   let noticeTimer=null;
 

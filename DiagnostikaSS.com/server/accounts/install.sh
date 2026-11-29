@@ -10,9 +10,9 @@ docker network inspect n8n_default >/dev/null
 if docker container inspect zabvenye-accounts >/dev/null 2>&1; then
   echo "Account container already exists. Refusing to replace it."; exit 1
 fi
-for f in mascot-guide.webp mascot-pricing.webp ui.css ui.js index.html service.py; do test -s "$SRC/$f"; done
+for f in mascot-guide.webp mascot-pricing.webp ui.css ui.js index.html service.py intake.html intake.css intake.js; do test -s "$SRC/$f"; done
 install -d -m 0755 "$APP"
-for f in mascot-guide.webp mascot-pricing.webp ui.css ui.js index.html service.py; do install -m 0644 "$SRC/$f" "$APP/$f"; done
+for f in mascot-guide.webp mascot-pricing.webp ui.css ui.js index.html service.py intake.html intake.css intake.js; do install -m 0644 "$SRC/$f" "$APP/$f"; done
 install -d -m 0700 -o 10001 -g 10001 "$DATA"
 if test -e "$DATA/accounts.sqlite3"; then echo "Existing account DB found; refusing to overwrite."; exit 1; fi
 read -rp 'Turnstile Site Key: ' SITE
@@ -21,6 +21,9 @@ read -rsp 'Turnstile Secret Key: ' SECRET; echo
 printf 'ACCOUNT_ORIGIN=https://zabvenye.com\nTURNSTILE_SITE_KEY=%s\nTURNSTILE_SECRET_KEY=%s\n' "$SITE" "$SECRET" > "$APP/accounts.env"
 unset SECRET SITE
 docker pull python:3.12-alpine
+install -d -m 0755 "$APP/intake-deps"
+docker run --rm --user 0:0 -v "$APP/intake-deps:/deps" python:3.12-alpine python -m pip install --no-cache-dir --only-binary=:all: --target /deps "cryptography>=44,<47"
+chmod -R a+rX "$APP/intake-deps"
 docker run --rm -it --user 10001:10001 --memory 128m --pids-limit 32 \
   -v "$APP:/app:ro" -v "$DATA:/data" \
   python:3.12-alpine python /app/service.py admin

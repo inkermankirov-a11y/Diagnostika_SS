@@ -882,24 +882,6 @@
     sourceImage=null;sourceData='';dlg.close();
   });
 
-  function moveFormsButton(){
-    const b=document.getElementById('formIntegrationsBtn');
-    if(!b) return false;
-    if(b.parentElement!==content) content.appendChild(b);
-    return true;
-  }
-  function retryMoveFormsButton(){
-    let attempts=0;
-    const tick=()=>{
-      if(moveFormsButton()) return;
-      attempts+=1;
-      if(attempts<30) setTimeout(tick,300);
-    };
-    tick();
-  }
-  if(document.readyState==='complete') retryMoveFormsButton();
-  else window.addEventListener('load',()=>setTimeout(retryMoveFormsButton,0),{once:true});
-
   window.addEventListener('diagnostika-language-changed',()=>setTimeout(()=>render({preserveDraft:true}),0));
   window.addEventListener('diagnostika:language-changed',()=>{if(hostedProfile)setSyncMessage(syncMessage);});
   window.DiagnostikaSpecialistProfile={getName,getAvatar,getProfile:()=>clone(getProfile()),saveProfile:profile=>persistProfile(profile,'specialist-profile-api-save'),nameKey:NAME_KEY,avatarKey:AVATAR_KEY};

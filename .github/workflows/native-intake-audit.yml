@@ -1,0 +1,23 @@
+name: Native intake audit
+on:
+  pull_request:
+    paths:
+      - 'DiagnostikaSS.com/**'
+      - '.github/workflows/native-intake-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  intake:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 -m pip install 'cryptography>=44,<47'
+      - run: python3 -m py_compile DiagnostikaSS.com/server/accounts/service.py
+      - run: python3 DiagnostikaSS.com/server/accounts/test_intake.py
+      - run: node --check DiagnostikaSS.com/server/accounts/intake.js && node --check DiagnostikaSS.com/native-intake.js
+      - run: bash -n DiagnostikaSS.com/server/accounts/update.sh && bash -n DiagnostikaSS.com/server/accounts/install.sh
