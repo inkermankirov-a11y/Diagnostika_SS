@@ -43,6 +43,7 @@ PY
   install -d -m 0700 "$BACK"
   install -m 0600 "$work/test/accounts.sqlite3" "$BACK/accounts.sqlite3.new"
   mv "$BACK/accounts.sqlite3.new" "$BACK/accounts.sqlite3"
+  if test -f "$DATA/intake-master.key"; then install -m 0600 "$DATA/intake-master.key" "$BACK/intake-master.key"; fi
   for f in mascot-guide.webp mascot-pricing.webp zabvenye-orb.webp ui.css ui.js index.html service.py intake.html intake.css intake.js; do if test -f "$APP/$f"; then install -m 0600 "$APP/$f" "$BACK/$f"; fi; done
   ACCOUNT_DATA="$work/test" python3 - "$work/new/service.py" <<'PY'
 import sys,runpy,secrets
