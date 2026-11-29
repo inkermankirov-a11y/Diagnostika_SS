@@ -82,16 +82,16 @@
   function build(){
     if(dialog)return;
     dialog=document.createElement('dialog');dialog.id='nativeIntakeDialog';dialog.className='native-intake-dialog';
-    dialog.innerHTML='<section><header><h2>Анкеты</h2><button type="button" data-action="close" aria-label="Закрыть">×</button></header><article><h3>Анкета знакомства</h3><p>Первичная анкета перед консультацией. Заполненные ответы автоматически появятся в карточке нового клиента.</p><div class="native-intake-actions"><button type="button" data-action="preview">Предпросмотр</button><button type="button" data-action="link">Скопировать ссылку</button><button type="button" data-action="invite">Скопировать приглашение</button></div></article><p id="nativeIntakeMail"></p><p class="native-intake-hint">Полная копия каждой отправленной анкеты автоматически поступает на почту регистрации.</p><button type="button" data-action="refresh">Проверить новые анкеты</button><p id="nativeIntakeStatus" role="status" aria-live="polite"></p></section>';
+    dialog.innerHTML='<section><header><h2>Анкеты</h2><button type="button" data-action="close" aria-label="Закрыть">×</button></header><article><h3>Анкета перед консультацией</h3><p>Первичная анкета перед консультацией. Заполненные ответы автоматически появятся в карточке нового клиента.</p><div class="native-intake-actions"><button type="button" data-action="preview">Предпросмотр</button><button type="button" data-action="link">Скопировать ссылку</button><button type="button" data-action="invite">Скопировать приглашение</button></div></article><p id="nativeIntakeMail"></p><p class="native-intake-hint">Полная копия каждой отправленной анкеты автоматически поступает на почту регистрации.</p><button type="button" data-action="refresh">Проверить новые анкеты</button><p id="nativeIntakeStatus" role="status" aria-live="polite"></p></section>';
     document.body.append(dialog);status=dialog.querySelector('#nativeIntakeStatus');
     dialog.addEventListener('click',async e=>{
       const action=e.target.closest('button')?.dataset.action;if(!action)return;
       if(action==='close'){dialog.close();return;}
       if(action==='refresh'){inform('Проверяем анкеты…');await sync(true);return;}
       if(!link){inform('Персональная ссылка ещё не получена. Откройте раздел повторно.');return;}
-      if(action==='preview'){window.open(link.replace('#','?preview=1#'),'_blank','noopener,noreferrer');return;}
+      if(action==='preview'){const url=new URL(link);url.searchParams.set('preview','1');window.open(url.href,'_blank','noopener,noreferrer');return;}
       try{
-        await navigator.clipboard.writeText(action==='invite'?'Перед нашей встречей предлагаю заполнить небольшую анкету знакомства. Ваши ответы помогут мне заранее познакомиться с вашей ситуацией и подготовиться к консультации.\n\n'+link:link);
+        await navigator.clipboard.writeText(action==='invite'?'Перед нашей встречей предлагаю заполнить небольшую анкету перед консультацией. Ваши ответы помогут мне заранее понять вашу ситуацию и подготовиться к нашей встрече.\n\n'+link:link);
         inform(action==='invite'?'Приглашение скопировано.':'Ссылка скопирована.');
       }catch{inform('Не удалось скопировать. Ссылка: '+link);}
     });
