@@ -25,13 +25,19 @@ with tempfile.TemporaryDirectory() as tmp:
         assert status==expected,(path,status,expected,d)
         return d
     try:
-        for asset in ("intake","intake.js","intake.css"):
+        for asset in ("f","intake","intake.js","intake.css"):
             with urllib.request.urlopen("http://127.0.0.1:"+str(server.server_port)+"/account/"+asset) as r:assert r.status==200
         call("link",{},expected=401)
         link=call("link",{},"one")["url"]
         assert call("link",{},"one")["url"]==link
         assert call("link",{},"two")["url"]!=link
+        assert "/account/f#" in link
         token=link.split("#")[1]
+        assert len(token)==16
+        with db() as c:legacy=c.execute("SELECT token FROM intake_links WHERE user_id=?",(u,)).fetchone()[0]
+        assert len(legacy)==43
+        assert call("public",{"token":legacy,"action":"info"})["name"]=="Test Specialist"
+        call("public",{"token":"x"*16,"action":"info"},expected=404)
         assert call("public",{"token":token,"action":"info"})["name"]=="Test Specialist"
         ident=str(uuid.uuid4())
         body={"token":token,"submissionId":ident,"consent":True,"consentVersion":"intake-v2","captcha":"test","firstName":"Synthetic","lastName":"Client","contactMethod":"Telegram","contact":"@synthetic","request":"SYNTHETIC_SECRET_MARKER"}
