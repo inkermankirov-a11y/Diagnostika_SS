@@ -276,6 +276,7 @@
     .settings-profile-tag{max-width:100%;padding:3px 6px;border-radius:999px;background:rgba(255,255,255,.17);border:1px solid rgba(255,255,255,.25);color:#fff;font-size:9.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .settings-account-content{display:none;border:1px solid rgba(255,255,255,.70);border-radius:13px;background:rgba(255,255,255,.90);padding:10px;gap:10px;max-height:58vh;overflow-y:auto;overflow-x:hidden}
     .settings-account-content.open{display:grid}
+    #workspaceAdminReturn[hidden]{display:none!important}
     #workspacePersonalDetails .account-input{min-width:0;height:34px;padding:0 6px;font-size:12px}#workspacePersonalDetails .account-field{min-width:0;gap:3px}#workspacePersonalDetails .account-label{font-size:11px}#workspacePersonalDetails .account-save{height:34px} .settings-panel:has(.settings-account-content.open){max-height:calc(100dvh - 100px);overflow-y:auto}.settings-panel .settings-account-content.open{max-height:none;overflow:visible}
     .specialist-card-title{font-size:14px;font-weight:900;color:#173b63;padding-bottom:8px;border-bottom:1px solid #dbe5ef}
     .account-field{display:grid;gap:6px}
@@ -335,10 +336,14 @@
     box.style.background='#f5f9fc';box.style.color='#244560';
     const title=document.createElement('strong');title.textContent='Учётная запись ZABVENYE';title.style.color='#244560';
     const identity=document.createElement('div');identity.style.cssText='font-size:12px;overflow-wrap:anywhere;color:#45627b';identity.textContent='Проверка входа…';
-    const cabinet=document.createElement('button');cabinet.type='button';cabinet.textContent='Личный кабинет / Админка';cabinet.className='account-save';cabinet.hidden=true;
+    const cabinet=document.createElement('button');cabinet.type='button';cabinet.id='workspaceAdminReturn';cabinet.textContent='Вернуться в админку';cabinet.className='settings-section-btn';cabinet.hidden=true;
     const notifications=document.createElement('button');notifications.type='button';notifications.className='account-save';notifications.hidden=true;const notificationNames={ru:'Уведомления',en:'Notifications',fr:'Notifications',de:'Benachrichtigungen',it:'Notifiche'};function updateNotificationsName(count=0){notifications.textContent=(notificationNames[window.DiagnostikaI18n?.language||document.documentElement.lang]||notificationNames.ru)+(count?' ('+count+')':'');}let noticeCount=0;updateNotificationsName();window.addEventListener('diagnostika:notifications-unread',e=>{noticeCount=Number(e.detail)||0;updateNotificationsName(noticeCount);});window.addEventListener('diagnostika:language-changed',()=>updateNotificationsName(noticeCount));notifications.onclick=()=>openAccountSection('notifications');const exit=document.createElement('button');exit.type='button';exit.textContent='Выйти из учётной записи';exit.className='account-save';exit.hidden=true;
     const notice=document.createElement('div');notice.style.fontSize='12px';notice.setAttribute('role','status');
-    box.append(title,identity,cabinet,notifications,exit,notice);content.prepend(box);
+    box.append(title,identity,notifications,exit,notice);content.prepend(box);
+    // Admin return belongs to the main settings menu, not the collapsed profile.
+    const storageButton=panel.querySelector('#storageBtn');
+    if(storageButton)storageButton.insertAdjacentElement('beforebegin',cabinet);
+    else panel.appendChild(cabinet);
     const reminder=document.createElement('aside');reminder.hidden=true;reminder.setAttribute('aria-label','Заполнение профиля');
     reminder.style.cssText='position:fixed;right:20px;bottom:20px;z-index:9990;max-width:calc(100vw - 40px);padding:12px 15px;background:#fff8e8;color:#604519;border:1px solid #d9b66f;border-radius:10px;box-shadow:0 4px 15px #18304730;display:none;font:13px system-ui;gap:8px;align-items:center;flex-wrap:wrap';
     const reminderText=document.createElement('span');reminderText.textContent='Вы ввели не все данные профиля';
