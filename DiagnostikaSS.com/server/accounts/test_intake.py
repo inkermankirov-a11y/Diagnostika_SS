@@ -34,9 +34,10 @@ with tempfile.TemporaryDirectory() as tmp:
         token=link.split("#")[1]
         assert call("public",{"token":token,"action":"info"})["name"]=="Test Specialist"
         ident=str(uuid.uuid4())
-        body={"token":token,"submissionId":ident,"consent":True,"emailCopy":True,"captcha":"test","firstName":"Synthetic","lastName":"Client","contactMethod":"Telegram","contact":"@synthetic","request":"SYNTHETIC_SECRET_MARKER"}
+        body={"token":token,"submissionId":ident,"consent":True,"consentVersion":"intake-v2","captcha":"test","firstName":"Synthetic","lastName":"Client","contactMethod":"Telegram","contact":"@synthetic","request":"SYNTHETIC_SECRET_MARKER"}
         call("public",{**body,"captcha":"bad"},expected=400)
         call("public",{**body,"consent":False},expected=400)
+        call("public",{**body,"consentVersion":"intake-v1"},expected=400)
         call("public",body)
         call("public",body)
         call("inbox",expected=401)
@@ -63,9 +64,9 @@ with tempfile.TemporaryDirectory() as tmp:
         assert len(sent)==1 and sent[0][0]=="one@example.invalid" and "SYNTHETIC_SECRET_MARKER" in sent[0][2]
         g["send_next_intake"]();assert len(sent)==1
         ident2=str(uuid.uuid4())
-        call("public",{**body,"submissionId":ident2,"emailCopy":False})
+        call("public",{**body,"submissionId":ident2})
         with db() as c:
-            assert c.execute("SELECT count(*) FROM intake_mail").fetchone()[0]==0
-            assert c.execute("SELECT email_requested FROM account_notifications WHERE id=?",("intake-"+ident2,)).fetchone()[0]==1
+            assert c.execute("SELECT count(*) FROM intake_mail").fetchone()[0]==1
+            assert c.execute("SELECT email_requested FROM account_notifications WHERE id=?",("intake-"+ident2,)).fetchone()[0]==0
         print("PASS: intake ownership, CAPTCHA, consent, encrypted queue, deduplication, acknowledgement and email")
     finally:server.shutdown();server.server_close()
