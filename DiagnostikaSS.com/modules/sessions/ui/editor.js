@@ -418,7 +418,13 @@ function openSessionEditor(c,s,number){
     format:dlg.querySelector('.session-format-select')?.value||'',
     formatOther:dlg.querySelector('.session-format-other')?.value||''
   });
+  dlg.dataset.sessionOwnCloseGuard='1';
+  let initialPlan=planInput.value,initialNotes=ta.value;
   let initialSnapshot=null;
+  let userEdited=false;
+  for(const eventName of ['input','change'])dlg.addEventListener(eventName,event=>{
+    if(event.isTrusted&&event.target.matches?.('input,select,textarea,[contenteditable=true]'))userEdited=true;
+  },true);
   let exitInProgress=false;
   const clearSessionDrafts=()=>{
     if(!drafts)return;
@@ -426,7 +432,7 @@ function openSessionEditor(c,s,number){
       ...dlg.querySelectorAll('input,textarea,[contenteditable="true"]')])
       drafts.clearField(field);
   };
-  const hasUnsavedChanges=()=>initialSnapshot!==null&&snapshot()!==initialSnapshot;
+  const hasUnsavedChanges=()=>initialSnapshot!==null&&(userEdited||planInput.value!==initialPlan||ta.value!==initialNotes)&&snapshot()!==initialSnapshot;
   const requestClose=async()=>{
     if(exitInProgress)return;
     if(!hasUnsavedChanges()){
@@ -516,4 +522,5 @@ function openSessionEditor(c,s,number){
     detail:{client:c,session:s,number,dialog:dlg}
   }));
   initialSnapshot=snapshot();
+  initialPlan=planInput.value;initialNotes=ta.value;
 }

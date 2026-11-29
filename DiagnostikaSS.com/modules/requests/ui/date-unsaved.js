@@ -20,7 +20,7 @@
   }
 
   function guardSessionDialog(dlg){
-    if(!dlg||dlg.dataset.unsavedGuard==='1')return;
+    if(!dlg||dlg.dataset.sessionOwnCloseGuard==='1'||dlg.dataset.unsavedGuard==='1')return;
     dlg.dataset.unsavedGuard='1';
     const initial=snapshot(dlg);
     let bypass=false;
