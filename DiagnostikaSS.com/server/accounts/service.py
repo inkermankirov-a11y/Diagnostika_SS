@@ -135,6 +135,7 @@ with db() as c:
     c.execute("CREATE TABLE IF NOT EXISTS legal_acceptance(user_id TEXT NOT NULL,version TEXT NOT NULL,accepted_at INTEGER NOT NULL,PRIMARY KEY(user_id,version))")
     if "language" not in {row[1] for row in c.execute("PRAGMA table_info(legal_acceptance)")}: c.execute("ALTER TABLE legal_acceptance ADD COLUMN language TEXT")
     c.execute("CREATE TABLE IF NOT EXISTS workspace_profiles(user_id TEXT PRIMARY KEY,revision INTEGER NOT NULL,profile TEXT NOT NULL,updated_at INTEGER NOT NULL)")
+    c.execute("CREATE TABLE IF NOT EXISTS ai_token_metrics(user_id TEXT NOT NULL,day TEXT NOT NULL,area TEXT NOT NULL,model TEXT NOT NULL,reported INTEGER NOT NULL DEFAULT 0,input_tokens INTEGER NOT NULL DEFAULT 0,output_tokens INTEGER NOT NULL DEFAULT 0,cached_tokens INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(user_id,day,area,model))")
     c.execute("CREATE TABLE IF NOT EXISTS specialist_metrics(user_id TEXT PRIMARY KEY,client_count INTEGER,reported_at INTEGER)")
     c.execute("CREATE TABLE IF NOT EXISTS analytics_preferences(user_id TEXT PRIMARY KEY,enabled INTEGER NOT NULL,changed_at INTEGER NOT NULL)")
     c.execute("CREATE TABLE IF NOT EXISTS analytics_snapshots(user_id TEXT PRIMARY KEY,counts TEXT NOT NULL,income TEXT NOT NULL,device TEXT NOT NULL,reported_at INTEGER NOT NULL)")
@@ -449,6 +450,63 @@ def advanced_statistics(c,days,uid=None):
 def specialist_metrics(c,u):
     m=c.execute("SELECT client_count,reported_at FROM specialist_metrics WHERE user_id=?",(u["id"],)).fetchone()
     return {"clients":m["client_count"] if m else None,"reported_at":m["reported_at"] if m else None,"logins":c.execute("SELECT count(*) FROM audit WHERE actor=? AND action='login'",(u["id"],)).fetchone()[0],"analytics_enabled":analytics_enabled(c,u["id"]),"advanced":advanced_statistics(c,30,u["id"]) if analytics_enabled(c,u["id"]) else None,"days30":c.execute("SELECT count(*) FROM specialist_days WHERE user_id=? AND day>=?",(u["id"],(datetime.now(timezone.utc).date()-timedelta(days=29)).isoformat())).fetchone()[0]}
+def admin_ai_finance(c,days):
+    today=datetime.now(timezone.utc).date()
+    start=(today-timedelta(days=days-1)).isoformat()
+    rows=[dict(x) for x in c.execute("""SELECT a.user_id,u.email,u.first_name,u.last_name,u.role,sum(a.count) AS requests
+        FROM ai_usage a LEFT JOIN users u ON u.id=a.user_id WHERE a.day>=? AND a.day<=? GROUP BY a.user_id ORDER BY requests DESC""",(start,today.isoformat()))]
+    metrics=[dict(x) for x in c.execute("""SELECT user_id,model,sum(reported) AS reported,sum(input_tokens) AS input_tokens,
+        sum(output_tokens) AS output_tokens,sum(cached_tokens) AS cached_tokens FROM ai_token_metrics
+        WHERE day>=? AND day<=? GROUP BY user_id,model""",(start,today.isoformat()))]
+    try: rates=json.loads(os.getenv("OPENAI_TOKEN_RATES_JSON","{}"))
+    except ValueError: rates={}
+    def estimate(m):
+        try:
+            p=rates[m["model"]]
+            prices=[float(p[k]) for k in ("input","cached","output")]
+            if not all(0<=v<1000000 for v in prices): return None
+            return ((m["input_tokens"]-m["cached_tokens"])*prices[0]+m["cached_tokens"]*prices[1]+m["output_tokens"]*prices[2])/1000000
+        except (KeyError,TypeError,ValueError): return None
+    for row in rows:
+        ms=[m for m in metrics if m["user_id"]==row["user_id"]]
+        for k in ("reported","input_tokens","output_tokens","cached_tokens"): row[k]=sum(m[k] for m in ms)
+        estimates=[estimate(m) for m in ms]
+        row["estimated_usd"]=sum(estimates) if estimates and all(v is not None for v in estimates) else None
+        row["average_usd"]=row["estimated_usd"]/row["reported"] if row["estimated_usd"] is not None and row["reported"] else None
+    totals={k:sum(r[k] for r in rows) for k in ("requests","reported","input_tokens","output_tokens","cached_tokens")}
+    costs=[r["estimated_usd"] for r in rows if r["reported"]]
+    totals["estimated_usd"]=sum(costs) if costs and all(x is not None for x in costs) else None
+    return {"days":days,"timezone":"UTC","totals":totals,"items":rows,"provider_configured":bool(os.getenv("OPENAI_ADMIN_API_KEY"))}
+
+def provider_ai_finance(days):
+    key=os.getenv("OPENAI_ADMIN_API_KEY")
+    if not key:return {"status":"not_configured"}
+    now=datetime.now(timezone.utc)
+    start=int((now.replace(hour=0,minute=0,second=0,microsecond=0)-timedelta(days=days-1)).timestamp())
+    def collect(path):
+        params={"start_time":start,"end_time":int(now.timestamp()),"bucket_width":"1d","limit":31}
+        for _ in range(10):
+            req=urllib.request.Request("https://api.openai.com/v1/organization/"+path+"?"+urllib.parse.urlencode(params),headers={"Authorization":"Bearer "+key})
+            with urllib.request.urlopen(req,timeout=8) as response:
+                obj=json.loads(response.read(4000001))
+            for bucket in obj.get("data",[]):
+                yield from bucket.get("results",[])
+            if not obj.get("has_more"):return
+            params["page"]=obj["next_page"]
+        raise ValueError("pagination")
+    out={"status":"ok","input_tokens":None,"output_tokens":None,"cached_tokens":None,"requests":None,"cost_usd":None,"balance_usd":None}
+    try:
+        rows=list(collect("usage/completions"))
+        for k,source in (("input_tokens","input_tokens"),("output_tokens","output_tokens"),("cached_tokens","input_cached_tokens"),("requests","num_model_requests")):
+            out[k]=sum(int(r.get(source,0) or 0) for r in rows)
+    except Exception:out["status"]="partial"
+    try:
+        costs=list(collect("costs"))
+        if any(str(r.get("amount",{}).get("currency","")).lower()!="usd" for r in costs):raise ValueError("currency")
+        out["cost_usd"]=sum(float(r["amount"]["value"]) for r in costs)
+    except Exception:out["status"]="partial"
+    return out
+
 def admin_statistics(c,days):
     today=datetime.now(timezone.utc).date()
     first=today-timedelta(days=days-1)
@@ -810,6 +868,12 @@ class Handler(BaseHTTPRequestHandler):
         c.execute("INSERT INTO sessions VALUES(?,?,?)",(digest(t),u["id"],now+86400))
         return "__Host-zabvenye_account="+t+"; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=86400"
     def dispatch(self):
+        if self.command=="GET" and urllib.parse.urlsplit(self.path).path=="/account/api/admin/ai-provider":
+            with db() as c:self.user(c,admin=True,touch=False)
+            raw=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("days",["1"])[0]
+            if raw not in ("1","7","30"):raise Error(400,"Некорректный период")
+            return self.reply(200,provider_ai_finance(int(raw)))
+
         path=urllib.parse.urlsplit(self.path).path.rstrip("/")
         if self.command=="GET":
             if path=="/account/license":
@@ -875,6 +939,10 @@ class Handler(BaseHTTPRequestHandler):
                     rows=c.execute("SELECT * FROM account_notifications WHERE user_id=? AND "+scope+" ORDER BY created DESC,id DESC LIMIT 50 OFFSET ?",(u["id"],offset)).fetchall()
                     total=c.execute("SELECT count(*) FROM account_notifications WHERE user_id=? AND "+scope,(u["id"],)).fetchone()[0]
                     return self.reply(200,{"items":[notification_public(row,u["ui_language"]) for row in rows],"total":total,"unread":notification_count(c,u["id"])})
+                if path=="/account/api/admin/ai-finance":
+                    raw=param("days") or "1"
+                    if raw not in ("1","7","30"):raise Error(400,"Некорректный период")
+                    return self.reply(200,admin_ai_finance(c,int(raw)))
                 if path=="/account/api/admin/statistics":
                     raw=param("days") or "1"
                     if raw not in ("1","7","30"): raise Error(400,"Некорректный период")
@@ -1193,7 +1261,7 @@ class Handler(BaseHTTPRequestHandler):
                 uid=target["id"]
                 audit(c,u["id"],"purge",uid,{"account":{"from":"Архивирован","to":"Удалён окончательно"}})
                 c.execute("INSERT INTO specialist_tombstones VALUES(?,?,?)",(uid,b["id"],int(time.time())))
-                for table in ("sessions","ai_usage","specialist_metrics","specialist_days","analytics_preferences","analytics_snapshots","analytics_daily","analytics_batches","subscription_reminders","trial_usage","trial_clients","legal_acceptance","workspace_profiles","vault_recovery","password_resets","welcome_mail","account_notifications"):
+                for table in ("sessions","ai_usage","ai_token_metrics","specialist_metrics","specialist_days","analytics_preferences","analytics_snapshots","analytics_daily","analytics_batches","subscription_reminders","trial_usage","trial_clients","legal_acceptance","workspace_profiles","vault_recovery","password_resets","welcome_mail","account_notifications"):
                     c.execute("DELETE FROM "+table+" WHERE user_id=?",(uid,))
                 c.execute("DELETE FROM users WHERE id=?",(uid,))
                 payload={"ok":True}
@@ -1334,6 +1402,20 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError,TimeoutError): raise Error(502,"AI-сервис недоступен")
         try: parsed=json.loads(result)
         except ValueError: return self.reply(code,result,ctype="text/plain")
+        if isinstance(parsed,dict):
+            metric=parsed.get("usage")
+            model=str(parsed.get("model") or "")[:100]
+            if isinstance(metric,dict) and model:
+                try:
+                    inp=metric["input_tokens"];out=metric["output_tokens"]
+                    cached=(metric.get("input_tokens_details") or {}).get("cached_tokens",0)
+                    if all(type(v) is int and 0<=v<=100000000 for v in (inp,out,cached)) and cached<=inp:
+                        with db() as c:
+                            c.execute("""INSERT INTO ai_token_metrics(user_id,day,area,model,reported,input_tokens,output_tokens,cached_tokens)
+                              VALUES(?,?,?,?,1,?,?,?) ON CONFLICT(user_id,day,area,model) DO UPDATE SET
+                              reported=reported+1,input_tokens=input_tokens+excluded.input_tokens,output_tokens=output_tokens+excluded.output_tokens,cached_tokens=cached_tokens+excluded.cached_tokens""",
+                              (u["id"],stat["day"],area,model,inp,out,cached))
+                except (KeyError,TypeError,ValueError,AttributeError,sqlite3.Error):pass
         return self.reply(code,parsed)
     def do_GET(self): self.run()
     def do_POST(self): self.run()
