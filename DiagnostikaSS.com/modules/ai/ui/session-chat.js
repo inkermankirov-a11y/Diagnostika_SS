@@ -252,26 +252,30 @@
     dlg.dataset.sessionAiReady='1';dlg.dataset.sessionId=s.id;
     const number=sessionNumber(c,s);
     const box=document.createElement('section');box.className='session-ai-box';
-    box.innerHTML=`<div class="session-ai-head"><span class="session-ai-icon" aria-hidden="true"></span><div class="session-ai-head-text"><div class="session-ai-title">ИИ помощник по сессии</div><div class="session-ai-sub">Сессия №${esc(number)} · ${esc(c.name||'Клиент')}</div></div><button type="button" class="session-ai-expand" aria-pressed="false" title="Развернуть ИИ-помощник на весь экран">⛶ На весь экран</button><button type="button" class="session-ai-clear">Очистить</button></div><div class="session-ai-messages"></div><div class="session-ai-hints"><div class="session-ai-hints-title">Подсказки по этой сессии</div><div class="session-ai-hint-chips"><button type="button" data-session-hint="summary">Сформировать итоги сессии</button><button type="button" data-session-hint="questions">Что уточнить</button><button type="button" data-session-hint="next">Следующие шаги</button><button type="button" data-session-hint="gaps">Что упущено</button></div></div><div class="session-ai-materials-note">Тексты этой сессии передаются ИИ. Обработка фото требует поддержки на сервере; её результат будет указан ниже. Материалы отправляются в подключённый ИИ-сервис.</div><div class="session-ai-tools"><div class="session-ai-mode"><button type="button" data-mode="short">Кратко</button><button type="button" data-mode="deep">Глубоко</button></div></div><div class="session-ai-compose"><input class="session-ai-input" type="text" placeholder="Спроси ИИ по этой сессии…"><button class="session-ai-send" type="button">➤</button></div><div class="session-ai-status"></div><button type="button" class="session-ai-to-notes" hidden>↑ К заметкам сессии</button>`;
+    box.innerHTML=`<div class="session-ai-head"><span class="session-ai-icon" aria-hidden="true"></span><div class="session-ai-head-text"><div class="session-ai-title">ИИ помощник по сессии</div><div class="session-ai-sub">Сессия №${esc(number)} · ${esc(c.name||'Клиент')}</div></div><button type="button" class="session-ai-expand" aria-pressed="false" title="Развернуть ИИ-помощник на весь экран">⛶ На весь экран</button><button type="button" class="session-ai-clear">Очистить</button></div><div class="session-ai-messages"></div><div class="session-ai-hints"><div class="session-ai-hints-title">Подсказки по этой сессии</div><div class="session-ai-hint-chips"><button type="button" data-session-hint="questions">Что уточнить</button><button type="button" data-session-hint="next">Следующие шаги</button><button type="button" data-session-hint="gaps">Что упущено</button></div></div><div class="session-ai-materials-note">Тексты этой сессии передаются ИИ. Обработка фото требует поддержки на сервере; её результат будет указан ниже. Материалы отправляются в подключённый ИИ-сервис.</div><div class="session-ai-tools"><div class="session-ai-mode"><button type="button" data-mode="short">Кратко</button><button type="button" data-mode="deep">Глубоко</button></div></div><div class="session-ai-compose"><input class="session-ai-input" type="text" placeholder="Спроси ИИ по этой сессии…"><button class="session-ai-send" type="button">➤</button></div><div class="session-ai-status"></div><button type="button" class="session-ai-to-notes" hidden>↑ К заметкам сессии</button>`;
     const results=document.createElement('section');
     results.className='session-structured-results';
     const heading=document.createElement('h3');heading.textContent='Итоги сессии';
     const generate=document.createElement('button');generate.type='button';generate.textContent='Сформировать / обновить итоги';
     const fields=[['topics','Основные темы','#2563eb','#eff6ff'],['work','Что было сделано','#7952b3','#f4f0fc'],['outcomes','Результаты сессии','#27834d','#edf7ef'],['unfinished','Незавершённая работа','#9a6018','#fff5e8'],['next','Дальнейшие шаги (рекомендации ИИ)','#168080','#eaf7f7'],['short','Краткие итоги для карточки','#526174','#f3f4f6']];
     results.style.cssText='display:grid;gap:8px;margin:12px 0';
-    results.append(heading,generate);
+    const toolbar=document.createElement('div');toolbar.style.cssText='display:flex;flex-wrap:wrap;gap:6px;align-items:center';
+    const recommendations=document.createElement('section');recommendations.className='session-tab-panel';recommendations.style.cssText='display:grid;gap:8px;margin:8px 0';
+    const recommendationHint=document.createElement('div');recommendationHint.textContent='Рекомендации формируются вместе с итогами сессии.';recommendations.append(recommendationHint);
+    results.append(toolbar);toolbar.append(generate);
     const editors={};
     const savedResults=s.aiSessionResults||{};
     for(const [key,label,color,bg] of fields){
       const block=document.createElement('label');block.style.cssText='display:grid;gap:6px;padding:10px;border-radius:8px;border-left:3px solid '+color+';background:'+bg;
       const title=document.createElement('strong');title.textContent=label;title.style.color=color;
-      const edit=document.createElement('textarea');edit.rows=key==='short'?3:4;edit.value=String(key==='short'?(s.aiShortSummary||savedResults.short||''):(savedResults[key]||''));edit.style.cssText='width:100%;box-sizing:border-box;resize:vertical;color:#202020;background:transparent;border:1px solid transparent;font:inherit;line-height:1.5';
+      const edit=document.createElement('textarea');edit.rows=2;edit.value=String(key==='short'?(s.aiShortSummary||savedResults.short||''):(savedResults[key]||''));edit.style.cssText='width:100%;box-sizing:border-box;resize:vertical;color:#202020;background:transparent;border:1px solid transparent;font:inherit;line-height:1.5';
       if(key==='short')edit.maxLength=520;
-      editors[key]=edit;block.append(title,edit);results.append(block);
+      editors[key]=edit;block.append(title,edit);(key==='next'?recommendations:results).append(block);
+      const fit=()=>{edit.style.height='auto';edit.style.height=Math.max(42,edit.scrollHeight+2)+'px';};edit.addEventListener('input',fit);edit.addEventListener('focus',fit);
     }
-    const saveResultsButton=document.createElement('button');saveResultsButton.type='button';saveResultsButton.textContent='Сохранить итоги';results.append(saveResultsButton);
-    const clearResultsButton=document.createElement('button');clearResultsButton.type='button';clearResultsButton.textContent='Очистить итоги';results.append(clearResultsButton);
-    const resultsStatus=document.createElement('div');resultsStatus.setAttribute('role','status');generate.after(resultsStatus);resultsStatus.style.cssText='padding:6px 0;white-space:pre-wrap';
+    const saveResultsButton=document.createElement('button');saveResultsButton.type='button';saveResultsButton.textContent='Сохранить итоги';toolbar.append(saveResultsButton);
+    const clearResultsButton=document.createElement('button');clearResultsButton.type='button';clearResultsButton.textContent='Очистить итоги';toolbar.append(clearResultsButton);
+    const resultsStatus=document.createElement('div');resultsStatus.setAttribute('role','status');toolbar.after(resultsStatus);resultsStatus.style.cssText='padding:6px 0;white-space:pre-wrap';
     const persistResults=(values,{clear=false}={})=>{
       const service=window.DiagnostikaSessions?.moduleAware===true?window.DiagnostikaSessions:null;
       if(!clear&&!Object.values(values).some(v=>v.trim()))throw Error('Нет итогов для сохранения. Сначала сформируйте их.');
@@ -287,7 +291,11 @@
     saveResultsButton.onclick=()=>{try{persistResults(Object.fromEntries(fields.map(([key])=>[key,editors[key].value.trim()])));}catch(error){resultsStatus.textContent=error.message;}};
     const notesHeading=card.querySelector('.session-notes-editor-title');if(notesHeading)notesHeading.textContent='ЛИЧНЫЕ ЗАМЕТКИ СПЕЦИАЛИСТА';
     if(notesHeading)card.insertBefore(results,notesHeading);else card.insertBefore(results,actions);
+    card.insertBefore(recommendations,actions);
     card.insertBefore(box,actions);
+    dlg.sessionSections?.add('results','Итоги',[results]);
+    dlg.sessionSections?.add('recommendations','Рекомендации',[recommendations]);
+    dlg.sessionSections?.add('ai','ИИ-помощник',[box]);
     updateSessionMode(box);renderSessionChat(box,c,s);
     const expandButton=box.querySelector('.session-ai-expand');
     const setFullscreen=expanded=>{
@@ -310,6 +318,7 @@
     const jumpNotes=box.querySelector('.session-ai-to-notes');
     jumpNotes.onclick=()=>{
       setFullscreen(false);
+      dlg.sessionSections?.select('notes');
       const notes=dlg.querySelector('.session-edit-text');
       notes?.scrollIntoView?.({block:'center',behavior:'smooth'});
       notes?.focus?.();
@@ -370,13 +379,13 @@
           structured=Object.fromEntries(fields.map(([key])=>{const value=structured[key].trim();return [key,/^(?:не зафиксировано|нет данных|недостаточно данных|не указано|не подтверждено|отсутствует)[.!\s]*$/iu.test(value)?'':value];}));
           if(!Object.values(structured).some(Boolean))throw Error('В материалах не найдено содержательных итогов. Предыдущие данные не изменены.');
           structured.short=structured.short.slice(0,340);
-          for(const [key] of fields)editors[key].value=structured[key];
+          for(const [key] of fields){editors[key].value=structured[key];editors[key].dispatchEvent(new Event('input'));}
           persistResults(structured);
         }
         const answer=structured?fields.map(([key,label])=>label+':\n'+structured[key]).join('\n\n'):kind==='shortNotes'
           ?window.DiagnostikaSessionShortSummary?.normalize?.(result.text)||result.text
           :result.text;
-        const addedAssistant=api?.appendSessionMessage?.(s.id,{id:uid('session-chat'),role:'assistant',text:answer,createdAt:Date.now()},{client:c,source:'session-ai-chat-assistant'});
+        const addedAssistant=structured?true:api?.appendSessionMessage?.(s.id,{id:uid('session-chat'),role:'assistant',text:answer,createdAt:Date.now()},{client:c,source:'session-ai-chat-assistant'});
         if(!addedAssistant&&!structured)throw new Error('Не удалось сохранить ответ ИИ по сессии.');
         renderSessionChat(box,c,s);scrollLastAnswerToStart(box);
         if(kind==='shortNotes'){
@@ -385,7 +394,7 @@
             (result.notice?' '+result.notice:''),result.notice?.includes('не подтвердил')?'warning':'');
         }else setStatus((structured?'Итоги сохранены. ':'')+(result.notice||''),result.notice?.includes('не подтвердил')?'warning':'');
       }catch(err){console.warn('Session AI chat failed',err);setStatus(err?.message||'Не удалось получить ответ ИИ.','error');}
-      finally{sending=false;generate.disabled=false;clearResultsButton.disabled=false;saveResultsButton.disabled=false;input.disabled=false;sendBtn.disabled=false;hintButtons.forEach(btn=>btn.disabled=false);input.focus();}
+      finally{sending=false;generate.disabled=false;clearResultsButton.disabled=false;saveResultsButton.disabled=false;input.disabled=false;sendBtn.disabled=false;hintButtons.forEach(btn=>btn.disabled=false);if(!box.hidden)input.focus();}
     };
     generate.onclick=()=>send('summary');
     hintButtons.forEach(btn=>btn.onclick=()=>{
