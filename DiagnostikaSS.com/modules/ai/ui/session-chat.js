@@ -94,7 +94,8 @@
   }
   function replyText(data){
     if(typeof data==='string')return data.trim();
-    if(data?.reply)return String(data.reply).trim();
+    if(data?.reply)return typeof data.reply==='object'?JSON.stringify(data.reply):String(data.reply).trim();
+    if(data?.topics&&data?.work)return JSON.stringify(data);
     if(data?.answer)return String(data.answer).trim();
     if(data?.message)return String(data.message).trim();
     if(data?.text)return String(data.text).trim();
@@ -109,7 +110,8 @@
     }catch(error){
       materials.skipped.push({name:'Вложения',reason:error?.message||'Не удалось прочитать вложения'});
     }
-    const history=sessionChat(s,c).slice(0,-1).slice(-12).map(m=>({role:m.role,text:m.text}));
+    const structuredRequest=message.includes('JSON объект с шестью');
+    const history=structuredRequest?[]:sessionChat(s,c).slice(0,-1).slice(-12).map(m=>({role:m.role,text:m.text}));
     const attachmentCount=materials.texts.length+materials.images.length;
     const ignoredCount=materials.skipped.length;
     onProgress(attachmentCount
@@ -123,7 +125,7 @@
       message:'ЧАТ ПО СЕССИИ №'+(number||'')+
         '. Отвечай исключительно по материалам этой сессии; не приписывай этой сессии действия из общей истории клиента. '+
         'Если вопрос о том, что было проведено, опирайся на приложенную расшифровку и заметки, а не на планы или предположения. '+
-        'Если нет подтверждённых данных, сообщи об этом. Для кратких итогов перечисли только: что обсуждали, что делали, какой результат зафиксирован. '+
+        'Если нет подтверждённых данных, сообщи об этом. '+(structuredRequest?'Верни все шесть полей JSON согласно запросу. ':'Для кратких итогов перечисли только: что обсуждали, что делали, какой результат зафиксирован. ')+
         'Предложения для следующей встречи помечай как рекомендации, а не как выполненную работу.\n\nВопрос специалиста: '+message,
       clientContext:buildSessionContext(c,s,dlg,number,materials),chatHistory:history,
       sessionAttachmentImages:materials.images.map(({name,mimeType,dataUrl})=>({name,mimeType,dataUrl})),
@@ -267,9 +269,10 @@
       editors[key]=edit;block.append(title,edit);results.append(block);
     }
     const saveResultsButton=document.createElement('button');saveResultsButton.type='button';saveResultsButton.textContent='Сохранить итоги';results.append(saveResultsButton);
-    const resultsStatus=document.createElement('div');resultsStatus.setAttribute('role','status');results.append(resultsStatus);
+    const resultsStatus=document.createElement('div');resultsStatus.setAttribute('role','status');generate.after(resultsStatus);resultsStatus.style.cssText='padding:6px 0;white-space:pre-wrap';
     const persistResults=values=>{
       const service=window.DiagnostikaSessions?.moduleAware===true?window.DiagnostikaSessions:null;
+      if(!Object.values(values).some(v=>v.trim()))throw Error('Нет итогов для сохранения. Сначала сформируйте их.');
       const saved=service?.update?.(s.id,{aiSessionResults:values,aiShortSummary:values.short},{client:c,source:'session-ai-structured-results',render:false});
       if(!saved)throw Error('Не удалось сохранить итоги сессии.');
       resultsStatus.textContent='Итоги сохранены.';
@@ -314,7 +317,7 @@
       gaps:'Что важного могло остаться невыясненным именно в этой сессии? Отдели факты из материалов от гипотез и предложи вопросы для проверки.'
     };
     let sending=false;
-    const setStatus=(text,kind='')=>{status.textContent=text||'';status.className=`session-ai-status ${kind}`.trim();};
+    const setStatus=(text,kind='')=>{status.textContent=text||'';status.className=`session-ai-status ${kind}`.trim();resultsStatus.textContent=text||'';resultsStatus.style.color=kind==='error'?'#b42318':kind==='busy'?'#2563eb':'inherit';};
     const saveShortNotes=answer=>{
       const helper=window.DiagnostikaSessionShortSummary;
       const short=helper?.normalize?.(answer)||'';
@@ -340,7 +343,7 @@
       input.value='';
       const api=window.DiagnostikaAI;
       const userText=fromHint?hintLabels[kind]:message;
-      const addedUser=api?.appendSessionMessage?.(s.id,{id:uid('session-chat'),role:'user',text:userText,createdAt:Date.now()},{client:c,source:'session-ai-chat-user'});
+      const addedUser=kind==='summary'?true:api?.appendSessionMessage?.(s.id,{id:uid('session-chat'),role:'user',text:userText,createdAt:Date.now()},{client:c,source:'session-ai-chat-user'});
       if(!addedUser){setStatus('Не удалось сохранить сообщение сессии.','error');return;}
       renderSessionChat(box,c,s);
       sending=true;generate.disabled=true;saveResultsButton.disabled=true;input.disabled=true;sendBtn.disabled=true;hintButtons.forEach(btn=>btn.disabled=true);
@@ -350,24 +353,24 @@
         let structured=null;
         if(kind==='summary'){
           const raw=String(result.text||'').trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
-          structured=JSON.parse(raw);
+          try{structured=JSON.parse(raw);}catch{const start=raw.indexOf('{'),end=raw.lastIndexOf('}');try{structured=JSON.parse(raw.slice(start,end+1));}catch{throw Error('ИИ вернул обычный текст вместо структурированных итогов. Существующие итоги сохранены.');}}
           if(!structured||fields.some(([key])=>typeof structured[key]!=='string'||!structured[key].trim()))throw Error('ИИ вернул неполные итоги. Повторите формирование.');
           structured=Object.fromEntries(fields.map(([key])=>[key,structured[key].trim()]));
           structured.short=structured.short.slice(0,340);
-          persistResults(structured);
           for(const [key] of fields)editors[key].value=structured[key];
+          persistResults(structured);
         }
         const answer=structured?fields.map(([key,label])=>label+':\n'+structured[key]).join('\n\n'):kind==='shortNotes'
           ?window.DiagnostikaSessionShortSummary?.normalize?.(result.text)||result.text
           :result.text;
         const addedAssistant=api?.appendSessionMessage?.(s.id,{id:uid('session-chat'),role:'assistant',text:answer,createdAt:Date.now()},{client:c,source:'session-ai-chat-assistant'});
-        if(!addedAssistant)throw new Error('Не удалось сохранить ответ ИИ по сессии.');
+        if(!addedAssistant&&!structured)throw new Error('Не удалось сохранить ответ ИИ по сессии.');
         renderSessionChat(box,c,s);scrollLastAnswerToStart(box);
         if(kind==='shortNotes'){
           saveShortNotes(answer);
           setStatus('Короткие итоги добавлены в заметки по сессии и сохранены.'+
             (result.notice?' '+result.notice:''),result.notice?.includes('не подтвердил')?'warning':'');
-        }else setStatus(result.notice||'',result.notice?.includes('не подтвердил')?'warning':'');
+        }else setStatus((structured?'Итоги сохранены. ':'')+(result.notice||''),result.notice?.includes('не подтвердил')?'warning':'');
       }catch(err){console.warn('Session AI chat failed',err);setStatus(err?.message||'Не удалось получить ответ ИИ.','error');}
       finally{sending=false;generate.disabled=false;saveResultsButton.disabled=false;input.disabled=false;sendBtn.disabled=false;hintButtons.forEach(btn=>btn.disabled=false);input.focus();}
     };
