@@ -279,7 +279,7 @@
     const buttonStyle=(button,bg,border)=>{button.style.cssText='min-height:36px;padding:8px 14px;border:1px solid '+border+';border-radius:6px;background:'+bg+';color:#fff;font:700 12px system-ui;cursor:pointer;flex:0 1 auto';};
     buttonStyle(generate,'#245d99','#194d83');buttonStyle(saveResultsButton,'#27834d','#1b6c3e');buttonStyle(clearResultsButton,'#a63e3e','#873232');
     const recToolbar=document.createElement('div');recToolbar.style.cssText='display:flex;flex-wrap:wrap;gap:6px';
-    const recGenerate=document.createElement('button');recGenerate.type='button';recGenerate.textContent='Сформировать рекомендации';buttonStyle(recGenerate,'#245d99','#194d83');
+    const recGenerate=document.createElement('button');recGenerate.type='button';recGenerate.textContent='Сформировать';buttonStyle(recGenerate,'#245d99','#194d83');
     const recSave=document.createElement('button');recSave.type='button';recSave.textContent='Сохранить';buttonStyle(recSave,'#27834d','#1b6c3e');
     const recClear=document.createElement('button');recClear.type='button';recClear.textContent='Очистить';buttonStyle(recClear,'#a63e3e','#873232');
     recToolbar.append(recGenerate,recSave,recClear);recommendations.prepend(recToolbar);
@@ -325,7 +325,7 @@
     };
     const review=document.createElement('section');review.className='session-tab-panel';review.style.cssText='display:grid;gap:8px;margin:8px 0';
     const reviewToolbar=document.createElement('div');reviewToolbar.style.cssText='display:flex;flex-wrap:wrap;gap:6px;align-items:center';
-    const reviewGenerate=document.createElement('button');reviewGenerate.type='button';reviewGenerate.textContent='Провести анализ';buttonStyle(reviewGenerate,'#245d99','#194d83');
+    const reviewGenerate=document.createElement('button');reviewGenerate.type='button';reviewGenerate.textContent='Сформировать';buttonStyle(reviewGenerate,'#245d99','#194d83');
     const reviewClear=document.createElement('button');reviewClear.type='button';reviewClear.textContent='Очистить';buttonStyle(reviewClear,'#a63e3e','#873232');
     reviewToolbar.append(reviewGenerate,reviewClear);
     const reviewStatus=document.createElement('div');reviewStatus.setAttribute('role','status');
