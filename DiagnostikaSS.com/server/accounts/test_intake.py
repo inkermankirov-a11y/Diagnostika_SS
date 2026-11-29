@@ -25,8 +25,14 @@ with tempfile.TemporaryDirectory() as tmp:
         assert status==expected,(path,status,expected,d)
         return d
     try:
-        for asset in ("f","intake","intake.js","intake.css"):
-            with urllib.request.urlopen("http://127.0.0.1:"+str(server.server_port)+"/account/"+asset) as r:assert r.status==200
+        for asset in ("f","intake","intake.js","intake.css","mascot-guide.webp","mascot-pricing.webp"):
+            with urllib.request.urlopen("http://127.0.0.1:"+str(server.server_port)+"/account/"+asset) as r:
+                assert r.status==200
+                if asset in ("f","intake"):
+                    assert "img-src 'self'" in r.headers["Content-Security-Policy"]
+                    page=r.read().decode()
+                    assert 'id="mascotImage"' in page and 'id="stepHint"' in page
+                elif asset.endswith(".webp"):assert r.read(4)==b"RIFF"
         call("link",{},expected=401)
         link=call("link",{},"one")["url"]
         assert call("link",{},"one")["url"]==link
@@ -65,14 +71,25 @@ with tempfile.TemporaryDirectory() as tmp:
         call("public",body)
         assert call("inbox",cookie="one")["submissions"]==[]
         sent=[]
-        g["send_mail"]=lambda address,subject,body:sent.append((address,subject,body))
+        g["send_mail"]=lambda address,subject,body,html_body=None:sent.append((address,subject,body,html_body))
         g["send_next_intake"]()
         assert len(sent)==1 and sent[0][0]=="one@example.invalid" and "SYNTHETIC_SECRET_MARKER" in sent[0][2]
+        assert "SYNTHETIC_SECRET_MARKER" in sent[0][3]
+        assert "01. Контактные данные" in sent[0][3] and "04. Предпочтения" in sent[0][3]
+        assert "Не указано" in sent[0][3] and "Открыть ZABVENYE" in sent[0][3]
+        assert "Получено:" in sent[0][3]
+        plain,html=m["intake_email"]({"Имя":"<img src=x onerror=alert(1)>","Дополнительные сведения":"Строка 1\nСтрока 2"})
+        assert "<img src=x" not in html and "&lt;img" in html and "Строка 1<br>Строка 2" in html
+        assert "<img src=x" in plain and "Не указано" in plain
         g["send_next_intake"]();assert len(sent)==1
         ident2=str(uuid.uuid4())
-        call("public",{**body,"submissionId":ident2})
+        call("public",{**body,"submissionId":ident2,"token":call("link",{},"two")["url"].split("#")[1]})
+        assert call("inbox",cookie="one")["submissions"]==[]
+        assert call("inbox",cookie="two")["submissions"][0]["externalId"]==ident2
         with db() as c:
             assert c.execute("SELECT count(*) FROM intake_mail").fetchone()[0]==1
             assert c.execute("SELECT email_requested FROM account_notifications WHERE id=?",("intake-"+ident2,)).fetchone()[0]==0
+        g["send_next_intake"]()
+        assert len(sent)==2 and sent[1][0]=="two@example.invalid"
         print("PASS: intake ownership, CAPTCHA, consent, encrypted queue, deduplication, acknowledgement and email")
     finally:server.shutdown();server.server_close()
