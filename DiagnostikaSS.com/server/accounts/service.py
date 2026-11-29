@@ -746,7 +746,7 @@ def mail_config():
     except (TypeError,ValueError): return None
     values["security"]=values["security"] or "ssl"
     return values if values["security"] in ("ssl","starttls") else None
-def send_mail(recipient,subject,body):
+def send_mail(recipient,subject,body,html_body=None):
     cfg=mail_config()
     if not cfg: raise RuntimeError("Mail not configured")
     message=EmailMessage()
@@ -754,6 +754,7 @@ def send_mail(recipient,subject,body):
     message["To"]=recipient
     message["Subject"]=subject
     message.set_content(body)
+    if html_body is not None:message.add_alternative(html_body,subtype='html')
     context=ssl.create_default_context()
     if cfg["security"]=="ssl":
         with smtplib.SMTP_SSL(cfg["host"],cfg["port"],timeout=12,context=context) as smtp:
@@ -873,6 +874,59 @@ def intake_open(c,uid,ident,kind,value):
     aad=("intake-v1:"+kind+":"+uid+":"+ident).encode()
     return json.loads(intake_cipher(c).decrypt(raw[:12],raw[12:],aad))
 
+# The questionnaire email is also readable in plain-text email clients.
+# No user-supplied values appear in headers or unescaped HTML.
+INTAKE_MAIL_SECTIONS=(
+    ("01. Контактные данные",(
+        ("Имя","Имя"),("Фамилия","Фамилия"),("Возраст","Возраст"),("Город","Город проживания"),
+        ("Способ связи","Как удобнее связаться?"),("Контакт","Контакт для связи"))),
+    ("02. Ситуация клиента",(
+        ("С чем вам хотелось бы разобраться?","С чем вам хотелось бы разобраться?"),
+        ("Как давно беспокоит ситуация?","Как давно вас беспокоит эта ситуация?"),
+        ("Влияние на жизнь (1–10)","Насколько сильно ситуация влияет на вашу жизнь? (1–10)"))),
+    ("03. Ожидания от консультации",(
+        ("Что уже пробовали?","Что вы уже пробовали делать для решения ситуации?"),
+        ("Желаемый результат","Что хотелось бы понять или изменить в результате работы?"))),
+    ("04. Предпочтения и дополнительные сведения",(
+        ("Что важно в работе со специалистом","Что особенно важно в работе со специалистом?"),
+        ("Дополнительные сведения","Есть ли что-то ещё, что вы хотели бы сообщить?")))
+)
+def intake_email(payload):
+    # Existing queued emails contain the answers dictionary only.
+    answers=payload.get("answers",payload) if isinstance(payload,dict) else {}
+    if not isinstance(answers,dict):answers={}
+    def val(key):
+        value=answers.get(key)
+        return str(value).strip() if value is not None and str(value).strip() else "Не указано"
+    def safe(value):return escape(str(value)).replace("\n","<br>")
+    plain=["Новая анкета перед консультацией","Анкета клиента принята ZABVENYE. Оригинал сохранён для автоматического импорта в рабочее пространство."]
+    parts=[]
+    seen=set()
+    for title,fields in INTAKE_MAIL_SECTIONS:
+        plain.append(title)
+        rows=[]
+        for key,label in fields:
+            seen.add(key)
+            value=val(key)
+            plain.append(label+"\n"+value)
+            rows.append('<tr><td style="padding:13px 20px;border-bottom:1px solid #e3ebe6;"><div style="font-size:12px;font-weight:bold;color:#52675f;margin-bottom:5px;">'+safe(label)+'</div><div style="font-size:15px;line-height:1.55;color:#18362e;overflow-wrap:anywhere;word-break:break-word;">'+safe(value)+'</div></td></tr>')
+        parts.append('<tr><td style="padding:14px 20px 8px;font-size:15px;font-weight:bold;color:#264d42;background:#edf3ee;">'+safe(title)+'</td></tr>'+''.join(rows))
+    extra=[(str(k),str(v)) for k,v in answers.items() if k not in seen]
+    if extra:
+        plain.append("Дополнительные ответы")
+        parts.append('<tr><td style="padding:14px 20px;background:#edf3ee;font-weight:bold;">Дополнительные ответы</td></tr>')
+        for label,value in extra:
+            plain.append(label+"\n"+value)
+            parts.append('<tr><td style="padding:13px 20px;border-bottom:1px solid #e3ebe6;"><strong>'+safe(label)+'</strong><div style="overflow-wrap:anywhere;">'+safe(value)+'</div></td></tr>')
+    received=payload.get("receivedAt","") if isinstance(payload,dict) and isinstance(payload.get("answers"),dict) else ""
+    if received:
+        try:received=datetime.fromisoformat(received).astimezone(timezone.utc).strftime("%d.%m.%Y · %H:%M UTC")
+        except (ValueError,TypeError):received=""
+    plain.extend(["Открыть ZABVENYE: "+ORIGIN+"/","Конфиденциальная информация. Не пересылайте письмо посторонним."])
+    meta=('<p style="font-size:12px;color:#d9e8df;margin:8px 0 0;">Получено: '+safe(received)+'</p>') if received else ''
+    html='<!doctype html><html lang="ru"><body style="margin:0;padding:16px;background:#f1f5f2;font-family:Arial,sans-serif;color:#18362e;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;margin:auto;background:#ffffff;border:1px solid #d5e0d9;border-radius:14px;"><tr><td style="padding:24px 20px;background:#264d42;color:#ffffff;border-radius:13px 13px 0 0;"><div style="font-size:11px;letter-spacing:1.5px;">ZABVENYE</div><h1 style="font-size:24px;line-height:1.25;margin:10px 0;">Новая анкета перед консультацией</h1>'+meta+'</td></tr><tr><td style="padding:18px 20px;color:#52675f;font-size:14px;line-height:1.55;">Клиент заполнил анкету. Ответы ниже — дополнительная копия; анкета также сохранена для автоматического импорта.</td></tr>'+''.join(parts)+'<tr><td style="padding:24px 20px;"><a href="'+escape(ORIGIN+"/",quote=True)+'" style="display:inline-block;background:#264d42;color:#fff;text-decoration:none;padding:13px 20px;border-radius:8px;font-weight:bold;">Открыть ZABVENYE</a><p style="font-size:12px;line-height:1.5;color:#60716c;margin:18px 0 0;">Конфиденциальная информация. Не пересылайте письмо посторонним.</p></td></tr></table></body></html>'
+    return "\n\n".join(plain),html
+
 def send_next_intake():
     now=int(time.time())
     with db() as c:
@@ -880,7 +934,8 @@ def send_next_intake():
     if not row:return
     try:
         with db() as c:answers=intake_open(c,row["user_id"],row["id"],"mail",row["payload"])
-        send_mail(row["email"],"ZABVENYE — Новая анкета клиента","\n\n".join(str(k)+":\n"+str(v) for k,v in answers.items())+"\n\n"+ORIGIN+"/")
+        plain,html=intake_email(answers)
+        send_mail(row["email"],"ZABVENYE — Новая анкета клиента",plain,html_body=html)
     except Exception:
         with db() as c:c.execute("UPDATE intake_mail SET attempts=attempts+1,next_try=? WHERE id=?",(now+min(86400,60*2**min(10,row["attempts"])),row["id"]))
         return
@@ -901,7 +956,7 @@ class Handler(BaseHTTPRequestHandler):
         body=json.dumps(data,ensure_ascii=False).encode() if ctype=="application/json" else data
         self.send_response(status); self.send_header("Content-Type",ctype if ctype.startswith("image/") else ctype+"; charset=utf-8"); self.send_header("Content-Length",str(len(body)))
         self.send_header("Cache-Control","no-store"); self.send_header("X-Content-Type-Options","nosniff"); self.send_header("X-Frame-Options","DENY"); self.send_header("Referrer-Policy","no-referrer")
-        self.send_header("Content-Security-Policy","default-src 'none'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; connect-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"+("; img-src 'self'" if ctype=="text/html" and urllib.parse.urlsplit(self.path).path.rstrip("/") == "/account/license" else ""))
+        self.send_header("Content-Security-Policy","default-src 'none'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; connect-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"+("; img-src 'self'" if ctype=="text/html" and urllib.parse.urlsplit(self.path).path.rstrip("/") in ("/account/license","/account/f","/account/intake") else ""))
         if status==503: self.send_header("Retry-After","15")
         if cookie: self.send_header("Set-Cookie",cookie)
         self.end_headers(); self.wfile.write(body)
@@ -978,14 +1033,14 @@ class Handler(BaseHTTPRequestHandler):
                 p={"name":(a["firstName"]+" "+a["lastName"]).strip(),"age":a["age"],"city":a["city"],"contactMethod":a["contactMethod"]}
                 p[{"MAX":"max","VK":"vk","Telegram":"telegram","Телефон":"phone"}[a["contactMethod"]]]=a["contact"]
                 labels={"firstName":"Имя","lastName":"Фамилия","age":"Возраст","city":"Город","contactMethod":"Способ связи","contact":"Контакт","request":"С чем вам хотелось бы разобраться?","duration":"Как давно беспокоит ситуация?","impact":"Влияние на жизнь (1–10)","previous":"Что уже пробовали?","outcome":"Желаемый результат","additional":"Дополнительные сведения"}
-                answers={labels[k]:v for k,v in a.items() if v}
+                answers={labels[k]:v for k,v in a.items()}
                 answers["Что важно в работе со специалистом"]=", ".join(prefs)
                 now=int(time.time())
                 payload={"id":ident,"externalId":ident,"source":"zabvenye","receivedAt":datetime.fromtimestamp(now,timezone.utc).isoformat(),"profile":p,"answers":answers}
                 payload["consent"]={"version":"intake-v2","at":now,"emailCopy":True}
                 c.execute("INSERT INTO intake_queue VALUES(?,?,?,?)",(ident,u["id"],now,intake_seal(c,u["id"],ident,"queue",payload)))
                 c.execute("INSERT INTO intake_receipts VALUES(?,?,?)",(ident,u["id"],now))
-                c.execute("INSERT INTO intake_mail VALUES(?,?,?,?,0)",(ident,u["id"],now,intake_seal(c,u["id"],ident,"mail",answers)))
+                c.execute("INSERT INTO intake_mail VALUES(?,?,?,?,0)",(ident,u["id"],now,intake_seal(c,u["id"],ident,"mail",{"answers":answers,"receivedAt":payload["receivedAt"]})))
                 queue_notification(c,u["id"],"intake",now,ident="intake-"+ident,title="Новая анкета клиента",body="Получена новая анкета. Откройте рабочее пространство ZABVENYE для просмотра ответов.",email=False)
             return self.reply(200,{"ok":True})
         with db() as c:
