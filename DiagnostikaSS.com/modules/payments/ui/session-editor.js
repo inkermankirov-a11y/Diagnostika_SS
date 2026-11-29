@@ -166,9 +166,10 @@
   }
   function enhanceDialog(dlg,clientRef=null,sessionRef=null){
     if(!dlg||dlg.dataset.paymentEditorReady==='1')return;
-    const grid=dlg.querySelector('.session-edit-grid'),requestSelect=grid?.querySelector('select');if(!grid)return;
+    const grid=dlg.querySelector('.session-edit-grid'),requestSelect=grid?.querySelector('select:not(.session-format-select)');if(!grid)return;
     const c=clientRef||currentClient(),s=sessionRef||getDialogSession(c,dlg);if(!c||!s)return;
-    dlg.dataset.paymentEditorReady='1';dlg.dataset.sessionId=s.id;
+    dlg.dataset.sessionId=s.id;
+    if(grid.querySelector('.session-editor-payment'))return;
     const dateInput=grid.querySelector('input[type="date"]');
     const dateWrap=document.createElement('div');dateWrap.className='session-date-payment-wrap';
     if(dateInput){dateInput.parentNode.insertBefore(dateWrap,dateInput);dateWrap.appendChild(dateInput);}else grid.prepend(dateWrap);
@@ -176,6 +177,7 @@
     box.className='session-editor-payment';
     box.innerHTML='<span class="session-editor-payment-label">Оплата:</span><button type="button" class="tk-btn session-editor-payment-state session-payment-toggle-stable"></button><div class="session-editor-payment-amount-wrap" hidden><span class="session-editor-payment-amount-label">Сумма:</span><input class="session-editor-payment-amount" type="number" min="0" step="100" placeholder="0"><span class="session-editor-payment-currency">₽</span></div>';
     dateWrap.appendChild(box);
+    const paidAmount=document.createElement('span');paidAmount.className='session-paid-amount';paidAmount.style.cssText='font-size:11px;font-weight:700;white-space:nowrap';box.append(paidAmount);
     const receiptHost=document.createElement('span');receiptHost.className='session-editor-payment-receipt';
     box.appendChild(receiptHost);
     const installmentReceipt=document.createElement('span');
@@ -193,6 +195,8 @@
       btn.dataset.requestId=preferredId;box.hidden=false;
       const parts=p?.mode==='parts';
       amountWrap.hidden=!parts;
+      const summary=box.querySelector('.session-paid-amount');
+      summary.hidden=parts;summary.textContent='Сумма: '+money(sp.paid?Number(sp.amount)||priceForSession(c,s,preferredId):0)+' ₽';
       if(parts&&document.activeElement!==amountInput)amountInput.value=Number(existing?.amount??sp.amount)||0;
       amountInput.classList.toggle('invalid',parts&&sp.paid&&(Number(amountInput.value)||0)<=0);
       applyButtonState(btn,c,s,preferredId);
@@ -222,6 +226,7 @@
     });
     dialogControllers.set(dlg,{render});
     dlg.addEventListener('close',()=>dialogControllers.delete(dlg),{once:true});
+    dlg.dataset.paymentEditorReady='1';
     render();
   }
   document.addEventListener('click',e=>{
@@ -229,7 +234,7 @@
     e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
     const dlg=btn.closest('dialog.session-edit-dialog'),c=currentClient();if(!dlg||!c)return;
     const s=ui()?.sessionById?.(c,btn.dataset.sessionId)||getDialogSession(c,dlg);if(!s)return;
-    const requestSelect=dlg.querySelector('.session-edit-grid select');const preferredId=requestSelect?.value||s.requestId||sessionPay(c,s).requestId||'';if(preferredId)linkSessionRequest(c,s,preferredId,'session-payment-toggle-link');
+    const requestSelect=dlg.querySelector('.session-edit-grid select:not(.session-format-select)');const preferredId=requestSelect?.value||s.requestId||sessionPay(c,s).requestId||'';if(preferredId)linkSessionRequest(c,s,preferredId,'session-payment-toggle-link');
     const linked=linkedRequest(c,s,preferredId),p=paymentOf(c,linked);
     const dateInput=dlg.querySelector('.session-edit-grid input[type="date"]'),next=!sessionPay(c,s).paid;
     if(p?.mode==='parts'){
