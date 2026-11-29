@@ -82,7 +82,7 @@
   function build(){
     if(dialog)return;
     dialog=document.createElement('dialog');dialog.id='nativeIntakeDialog';dialog.className='native-intake-dialog';
-    dialog.innerHTML='<section><header><h2>Анкеты</h2><button type="button" data-action="close" aria-label="Закрыть">×</button></header><article><h3>Анкета перед консультацией</h3><p>Первичная анкета перед консультацией. Заполненные ответы автоматически появятся в карточке нового клиента.</p><div class="native-intake-actions"><button type="button" data-action="preview">Предпросмотр</button><button type="button" data-action="link">Скопировать ссылку</button><button type="button" data-action="invite">Скопировать приглашение</button></div></article><p id="nativeIntakeMail"></p><p class="native-intake-hint">Полная копия каждой отправленной анкеты автоматически поступает на почту регистрации.</p><button type="button" data-action="refresh">Проверить новые анкеты</button><p id="nativeIntakeStatus" role="status" aria-live="polite"></p></section>';
+    dialog.innerHTML='<section><header><h2>Анкеты</h2><button type="button" data-action="close" aria-label="Закрыть">×</button></header><article><h3>Анкета перед консультацией</h3><p>Заполненная анкета автоматически создаёт карточку клиента в вашем рабочем пространстве при доступном хранилище.</p><div class="native-intake-actions"><button type="button" data-action="preview">Предпросмотр</button><button type="button" data-action="link">Скопировать ссылку</button><button type="button" data-action="invite">Скопировать приглашение</button></div></article><p id="nativeIntakeMail"></p><p class="native-intake-hint">Полная копия каждой отправленной анкеты автоматически поступает на почту регистрации.</p><button type="button" data-action="refresh">Проверить новые анкеты</button><p id="nativeIntakeStatus" role="status" aria-live="polite"></p></section>';
     document.body.append(dialog);status=dialog.querySelector('#nativeIntakeStatus');
     dialog.addEventListener('click',async e=>{
       const action=e.target.closest('button')?.dataset.action;if(!action)return;
@@ -124,5 +124,6 @@
   const panel=document.getElementById('settingsPanel');
   if(panel)new MutationObserver(attach).observe(panel,{childList:true,subtree:true});
   request('/account/api/me').then(p=>{accountChanged(p);void sync();}).catch(()=>{});
-  setInterval(()=>{if(!document.hidden)void sync();},60000);
+  window.addEventListener('online',()=>void sync());
+  setInterval(()=>{if(!document.hidden)void sync();},15000);
 })();
