@@ -139,8 +139,8 @@ with db() as c:
     c.execute("CREATE INDEX IF NOT EXISTS intake_queue_owner ON intake_queue(user_id,created)")
     c.execute("CREATE TABLE IF NOT EXISTS workspace_profiles(user_id TEXT PRIMARY KEY,revision INTEGER NOT NULL,profile TEXT NOT NULL,updated_at INTEGER NOT NULL)")
     c.execute("CREATE TABLE IF NOT EXISTS intake_links(user_id TEXT PRIMARY KEY,token TEXT NOT NULL UNIQUE)")
-    c.execute("CREATE TABLE IF NOT EXISTS intake_inbox(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,created INTEGER NOT NULL,payload TEXT NOT NULL)")
-    c.execute("CREATE INDEX IF NOT EXISTS intake_owner_created ON intake_inbox(user_id,created)")
+    c.execute("CREATE TABLE IF NOT EXISTS intake_receipts(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,created INTEGER NOT NULL)")
+    c.execute("CREATE TABLE IF NOT EXISTS intake_mail(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,next_try INTEGER NOT NULL,payload TEXT NOT NULL,attempts INTEGER NOT NULL)")
     c.execute("CREATE TABLE IF NOT EXISTS ai_token_metrics(user_id TEXT NOT NULL,day TEXT NOT NULL,area TEXT NOT NULL,model TEXT NOT NULL,reported INTEGER NOT NULL DEFAULT 0,input_tokens INTEGER NOT NULL DEFAULT 0,output_tokens INTEGER NOT NULL DEFAULT 0,cached_tokens INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(user_id,day,area,model))")
     c.execute("CREATE TABLE IF NOT EXISTS specialist_metrics(user_id TEXT PRIMARY KEY,client_count INTEGER,reported_at INTEGER)")
     c.execute("CREATE TABLE IF NOT EXISTS analytics_preferences(user_id TEXT PRIMARY KEY,enabled INTEGER NOT NULL,changed_at INTEGER NOT NULL)")
@@ -711,12 +711,12 @@ def allowed(key,limit,window):
         if end<now: end,count=now+window,0
         RATE[key]=(end,count+1)
         return count<limit
-def captcha(token):
+def captcha(token,action="account"):
     if not SECRET or not SITE or not isinstance(token,str) or not 1<=len(token)<=2048: return False
     try:
         req=urllib.request.Request("https://challenges.cloudflare.com/turnstile/v0/siteverify",data=urllib.parse.urlencode({"secret":SECRET,"response":token}).encode())
         with urllib.request.urlopen(req,timeout=6) as r: result=json.load(r)
-        return result.get("success") is True and result.get("hostname")==urllib.parse.urlparse(ORIGIN).hostname and result.get("action")=="account"
+        return result.get("success") is True and result.get("hostname")==urllib.parse.urlparse(ORIGIN).hostname and result.get("action")==action
     except Exception: return False
 class Error(Exception):
     def __init__(self,status,msg): self.status=status; self.msg=msg
@@ -843,11 +843,23 @@ def send_next_notification():
         with db() as c:c.execute("UPDATE account_notifications SET attempts=attempts+1,next_try=? WHERE id=?",(now+min(86400,60*2**min(10,row["attempts"])),row["id"]))
         return
     with db() as c:c.execute("UPDATE account_notifications SET sent_at=? WHERE id=?",(int(time.time()),row["id"]))
+def send_next_intake():
+    now=int(time.time())
+    with db() as c:
+        row=c.execute("SELECT m.*,u.email FROM intake_mail m JOIN users u ON u.id=m.user_id WHERE m.next_try<=? AND u.enabled=1 AND u.deleted=0 ORDER BY m.next_try LIMIT 1",(now,)).fetchone()
+    if not row:return
+    try:
+        answers=json.loads(row["payload"])
+        send_mail(row["email"],"ZABVENYE — Новая анкета клиента","\n\n".join(str(k)+":\n"+str(v) for k,v in answers.items())+"\n\n"+ORIGIN+"/")
+    except Exception:
+        with db() as c:c.execute("UPDATE intake_mail SET attempts=attempts+1,next_try=? WHERE id=?",(now+min(86400,60*2**min(10,row["attempts"])),row["id"]))
+        return
+    with db() as c:c.execute("DELETE FROM intake_mail WHERE id=?",(row["id"],))
 def mail_worker():
     while True:
         try:
             if mail_config():
-                send_next_welcome();send_next_invite();send_next_subscription_reminder();send_next_notification()
+                send_next_welcome();send_next_invite();send_next_subscription_reminder();send_next_notification();send_next_intake()
         except Exception:pass
         time.sleep(5)
 
@@ -892,66 +904,6 @@ class Handler(BaseHTTPRequestHandler):
         c.execute("DELETE FROM sessions WHERE expires<=?",(now,))
         c.execute("INSERT INTO sessions VALUES(?,?,?)",(digest(t),u["id"],now+86400))
         return "__Host-zabvenye_account="+t+"; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=86400"
-    def intake(self,action):
-        if action=="public" and self.command=="GET":
-            token=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("token",[""])[0]
-            if not re.fullmatch(r"[A-Za-z0-9_-]{43}",token):raise Error(404,"Анкета недоступна")
-            with db() as c:
-                u=c.execute("SELECT u.* FROM users u JOIN intake_links l ON l.user_id=u.id WHERE l.token=? AND u.enabled=1 AND u.deleted=0 AND u.onboarding_required=0",(token,)).fetchone()
-                if not u:raise Error(404,"Анкета недоступна")
-                require_access(u)
-                if not json.loads(u["limits"]).get("forms"):raise Error(403,"Анкета недоступна")
-                return self.reply(200,{"name":" ".join(filter(None,[u["first_name"],u["last_name"]])),"sitekey":SITE if SECRET else ""})
-        if action=="submit" and self.command=="POST":
-            b=self.body(80000)
-            token=b.get("token","")
-            if not isinstance(token,str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",token):raise Error(404,"Анкета недоступна")
-            if not allowed("intake-submit:"+token,20,3600):raise Error(429,"Повторите позже")
-            if not SECRET or not captcha(b.get("captcha")):raise Error(400,"Подтвердите проверку безопасности")
-            if b.get("consent") is not True:raise Error(400,"Необходимо согласие на обработку и передачу ответов специалисту")
-            fields={"firstName":80,"lastName":80,"age":3,"city":120,"contactMethod":30,"contact":180,"request":5000,"duration":80,"impact":2,"previous":5000,"outcome":5000,"preferences":600,"additional":5000}
-            a=b.get("answers")
-            if not isinstance(a,dict):raise Error(400,"Некорректная анкета")
-            clean={}
-            for k,limit in fields.items():
-                v=a.get(k,"")
-                if not isinstance(v,str) or len(v)>limit:raise Error(400,"Некорректное поле анкеты")
-                clean[k]=v.strip()
-            if not all(clean[k] for k in ("firstName","contactMethod","contact","request")) or clean["contactMethod"] not in ("MAX","VK","Telegram","Телефон"):raise Error(400,"Заполните обязательные поля")
-            if clean["age"] and (not clean["age"].isdigit() or not 1<=int(clean["age"])<=120):raise Error(400,"Некорректный возраст")
-            if clean["impact"] and clean["impact"] not in tuple(str(i) for i in range(1,11)):raise Error(400,"Некорректная оценка")
-            ident=b.get("id","")
-            if not isinstance(ident,str) or not re.fullmatch(r"[a-f0-9-]{36}",ident):raise Error(400,"Некорректный номер анкеты")
-            now=int(time.time())
-            with db() as c:
-                c.execute("BEGIN IMMEDIATE")
-                u=c.execute("SELECT u.* FROM users u JOIN intake_links l ON l.user_id=u.id WHERE l.token=? AND u.enabled=1 AND u.deleted=0 AND u.onboarding_required=0",(token,)).fetchone()
-                if not u:raise Error(404,"Анкета недоступна")
-                require_access(u)
-                if not json.loads(u["limits"]).get("forms"):raise Error(403,"Анкета недоступна")
-                old=c.execute("SELECT user_id FROM intake_inbox WHERE id=?",(ident,)).fetchone()
-                if old:
-                    if old[0]!=u["id"]:raise Error(409,"Номер анкеты уже используется")
-                    return self.reply(200,{"ok":True})
-                if c.execute("SELECT count(*) FROM intake_inbox WHERE user_id=?",(u["id"],)).fetchone()[0]>=200:raise Error(503,"Приём анкет временно приостановлен")
-                c.execute("INSERT INTO intake_inbox VALUES(?,?,?,?)",(ident,u["id"],now,json.dumps(clean,ensure_ascii=False)))
-                queue_notification(c,u["id"],"intake",now,ident="intake-"+ident,title="Новая анкета клиента",body="Получена новая анкета знакомства. Откройте рабочее пространство ZABVENYE для просмотра ответов.")
-            return self.reply(200,{"ok":True})
-        if action=="link" and self.command=="POST":
-            self.body()
-            with db() as c:
-                u=self.user(c)
-                if u["onboarding_required"] or not json.loads(u["limits"]).get("forms"):raise Error(403,"Анкеты недоступны")
-                c.execute("INSERT OR IGNORE INTO intake_links VALUES(?,?)",(u["id"],secrets.token_urlsafe(32)))
-                token=c.execute("SELECT token FROM intake_links WHERE user_id=?",(u["id"],)).fetchone()[0]
-                return self.reply(200,{"url":ORIGIN+"/account/intake#"+token,"email":u["email"]})
-        if action=="inbox" and self.command=="GET":
-            with db() as c:
-                u=self.user(c)
-                rows=c.execute("SELECT id,created,payload FROM intake_inbox WHERE user_id=? ORDER BY created LIMIT 200",(u["id"],)).fetchall()
-                return self.reply(200,{"items":[{"id":r["id"],"created":r["created"],"answers":json.loads(r["payload"])} for r in rows]})
-        raise Error(404,"Не найдено")
-
     def intake(self,path):
         if self.command=="GET" and path in ("/account/intake","/account/intake.js","/account/intake.css"):
             name,typ={"/account/intake":("intake.html","text/html"),"/account/intake.js":("intake.js","application/javascript"),"/account/intake.css":("intake.css","text/css")}[path]
@@ -961,12 +913,14 @@ class Handler(BaseHTTPRequestHandler):
             token=b.get("token")
             if not isinstance(token,str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",token):raise Error(404,"Анкета недоступна")
             if not allowed("intake-global",120,60):raise Error(429,"Попробуйте позже")
+            if b.get("action")!="info" and not captcha(b.get("captcha"),"intake"):raise Error(400,"Подтвердите проверку безопасности")
             with db() as c:
                 c.execute("BEGIN IMMEDIATE")
                 u=c.execute("SELECT u.* FROM users u JOIN intake_links l ON l.user_id=u.id WHERE l.token=? AND u.enabled=1 AND u.deleted=0 AND u.onboarding_required=0",(token,)).fetchone()
                 if not u:raise Error(404,"Анкета недоступна")
                 require_access(u)
-                if b.get("action")=="info":return self.reply(200,{"name":(u["first_name"]+" "+u["last_name"]).strip()})
+                if not json.loads(u["limits"]).get("forms"):raise Error(403,"Анкеты недоступны")
+                if b.get("action")=="info":return self.reply(200,{"name":" ".join(filter(None,[u["first_name"],u["last_name"]])),"sitekey":SITE if SECRET else ""})
                 if not allowed("intake-submit:"+u["id"],12,3600):raise Error(429,"Попробуйте позже")
                 if b.get("consent") is not True:raise Error(400,"Необходимо согласие на обработку данных")
                 fields={"firstName":80,"lastName":80,"age":3,"city":120,"contactMethod":20,"contact":180,"request":5000,"duration":100,"impact":2,"previous":5000,"outcome":5000,"additional":5000}
@@ -980,13 +934,13 @@ class Handler(BaseHTTPRequestHandler):
                 if a["impact"] and a["impact"] not in tuple(str(i) for i in range(1,11)):raise Error(400,"Некорректная оценка")
                 prefs=b.get("preferences",[])
                 if not isinstance(prefs,list) or len(prefs)>6 or any(not isinstance(x,str) or len(x)>100 for x in prefs):raise Error(400,"Некорректные предпочтения")
-                if c.execute("SELECT count(*) FROM intake_queue WHERE user_id=?",(u["id"],)).fetchone()[0]>=100:raise Error(429,"Очередь анкет заполнена")
                 ident=b.get("submissionId","")
                 if not isinstance(ident,str) or not re.fullmatch(r"[a-f0-9-]{36}",ident):raise Error(400,"Некорректный идентификатор")
-                existing=c.execute("SELECT user_id FROM intake_queue WHERE id=?",(ident,)).fetchone()
+                existing=c.execute("SELECT user_id FROM intake_receipts WHERE id=?",(ident,)).fetchone()
                 if existing:
                     if existing[0]!=u["id"]:raise Error(409,"Повторите отправку")
                     return self.reply(200,{"ok":True})
+                if c.execute("SELECT count(*) FROM intake_queue WHERE user_id=?",(u["id"],)).fetchone()[0]>=100:raise Error(429,"Очередь анкет заполнена")
                 p={"name":(a["firstName"]+" "+a["lastName"]).strip(),"age":a["age"],"city":a["city"],"contactMethod":a["contactMethod"]}
                 p[{"MAX":"max","VK":"vk","Telegram":"telegram","Телефон":"phone"}[a["contactMethod"]]]=a["contact"]
                 labels={"firstName":"Имя","lastName":"Фамилия","age":"Возраст","city":"Город","contactMethod":"Способ связи","contact":"Контакт","request":"С чем вам хотелось бы разобраться?","duration":"Как давно беспокоит ситуация?","impact":"Влияние на жизнь (1–10)","previous":"Что уже пробовали?","outcome":"Желаемый результат","additional":"Дополнительные сведения"}
@@ -994,12 +948,15 @@ class Handler(BaseHTTPRequestHandler):
                 answers["Что важно в работе со специалистом"]=", ".join(prefs)
                 now=int(time.time())
                 payload={"id":ident,"externalId":ident,"source":"zabvenye","receivedAt":datetime.fromtimestamp(now,timezone.utc).isoformat(),"profile":p,"answers":answers}
+                payload["consent"]={"version":"intake-v1","at":now,"emailCopy":b.get("emailCopy") is True}
                 c.execute("INSERT INTO intake_queue VALUES(?,?,?,?)",(ident,u["id"],now,json.dumps(payload,ensure_ascii=False)))
-                queue_notification(c,u["id"],"intake",now,ident="intake-"+ident,title="Новая анкета клиента",body="Получена новая анкета. Откройте рабочее пространство ZABVENYE для просмотра ответов.")
+                c.execute("INSERT INTO intake_receipts VALUES(?,?,?)",(ident,u["id"],now))
+                if b.get("emailCopy") is True:c.execute("INSERT INTO intake_mail VALUES(?,?,?,?,0)",(ident,u["id"],now,json.dumps(answers,ensure_ascii=False)))
+                queue_notification(c,u["id"],"intake",now,ident="intake-"+ident,title="Новая анкета клиента",body="Получена новая анкета. Откройте рабочее пространство ZABVENYE для просмотра ответов.",email=b.get("emailCopy") is not True)
             return self.reply(200,{"ok":True})
         with db() as c:
             u=self.user(c)
-            if u["onboarding_required"]:raise Error(403,"Завершите настройку профиля")
+            if u["onboarding_required"] or not json.loads(u["limits"]).get("forms"):raise Error(403,"Анкеты недоступны")
             if path=="/account/api/intake-link" and self.command=="POST":
                 self.body()
                 c.execute("INSERT OR IGNORE INTO intake_links VALUES(?,?)",(u["id"],secrets.token_urlsafe(32)))
@@ -1022,8 +979,6 @@ class Handler(BaseHTTPRequestHandler):
 
         path=urllib.parse.urlsplit(self.path).path.rstrip("/")
         if path in ("/account/intake","/account/intake.js","/account/intake.css","/account/api/intake-public","/account/api/intake-link","/account/api/intake-inbox","/account/api/intake-ack"):return self.intake(path)
-        if path.startswith("/account/api/intake/"):
-            return self.intake(path.rsplit("/",1)[-1])
         if self.command=="GET":
             if path=="/account/license":
                 q=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
@@ -1414,7 +1369,7 @@ class Handler(BaseHTTPRequestHandler):
                 uid=target["id"]
                 audit(c,u["id"],"purge",uid,{"account":{"from":"Архивирован","to":"Удалён окончательно"}})
                 c.execute("INSERT INTO specialist_tombstones VALUES(?,?,?)",(uid,b["id"],int(time.time())))
-                for table in ("intake_links","intake_inbox","sessions","ai_usage","ai_token_metrics","specialist_metrics","specialist_days","analytics_preferences","analytics_snapshots","analytics_daily","analytics_batches","subscription_reminders","trial_usage","trial_clients","legal_acceptance","workspace_profiles","vault_recovery","password_resets","welcome_mail","account_notifications"):
+                for table in ("intake_links","intake_queue","intake_receipts","intake_mail","sessions","ai_usage","ai_token_metrics","specialist_metrics","specialist_days","analytics_preferences","analytics_snapshots","analytics_daily","analytics_batches","subscription_reminders","trial_usage","trial_clients","legal_acceptance","workspace_profiles","vault_recovery","password_resets","welcome_mail","account_notifications"):
                     c.execute("DELETE FROM "+table+" WHERE user_id=?",(uid,))
                 c.execute("DELETE FROM users WHERE id=?",(uid,))
                 payload={"ok":True}
