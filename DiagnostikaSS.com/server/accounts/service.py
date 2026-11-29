@@ -956,7 +956,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.command=="GET" and path in ("/account/intake","/account/intake.js","/account/intake.css"):
             name,typ={"/account/intake":("intake.html","text/html"),"/account/intake.js":("intake.js","application/javascript"),"/account/intake.css":("intake.css","text/css")}[path]
             return self.reply(200,(Path(__file__).parent/name).read_bytes(),ctype=typ)
-        if path=="/account/api/intake-public":
+        if path=="/account/api/intake-public" and self.command=="POST":
             b=self.body(40000)
             token=b.get("token")
             if not isinstance(token,str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",token):raise Error(404,"Анкета недоступна")
@@ -1000,7 +1000,7 @@ class Handler(BaseHTTPRequestHandler):
         with db() as c:
             u=self.user(c)
             if u["onboarding_required"]:raise Error(403,"Завершите настройку профиля")
-            if path=="/account/api/intake-link":
+            if path=="/account/api/intake-link" and self.command=="POST":
                 self.body()
                 c.execute("INSERT OR IGNORE INTO intake_links VALUES(?,?)",(u["id"],secrets.token_urlsafe(32)))
                 token=c.execute("SELECT token FROM intake_links WHERE user_id=?",(u["id"],)).fetchone()[0]
@@ -1008,7 +1008,7 @@ class Handler(BaseHTTPRequestHandler):
             if path=="/account/api/intake-inbox" and self.command=="GET":
                 rows=c.execute("SELECT payload FROM intake_queue WHERE user_id=? ORDER BY created LIMIT 20",(u["id"],)).fetchall()
                 return self.reply(200,{"submissions":[json.loads(x[0]) for x in rows]})
-            if path=="/account/api/intake-ack":
+            if path=="/account/api/intake-ack" and self.command=="POST":
                 b=self.body()
                 c.execute("DELETE FROM intake_queue WHERE user_id=? AND id=?",(u["id"],str(b.get("id",""))))
                 return self.reply(200,{"ok":True})
