@@ -138,7 +138,6 @@ with db() as c:
     c.execute("CREATE TABLE IF NOT EXISTS intake_queue(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,created INTEGER NOT NULL,payload TEXT NOT NULL)")
     c.execute("CREATE INDEX IF NOT EXISTS intake_queue_owner ON intake_queue(user_id,created)")
     c.execute("CREATE TABLE IF NOT EXISTS workspace_profiles(user_id TEXT PRIMARY KEY,revision INTEGER NOT NULL,profile TEXT NOT NULL,updated_at INTEGER NOT NULL)")
-    c.execute("CREATE TABLE IF NOT EXISTS intake_links(user_id TEXT PRIMARY KEY,token TEXT NOT NULL UNIQUE)")
     c.execute("CREATE TABLE IF NOT EXISTS intake_receipts(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,created INTEGER NOT NULL)")
     c.execute("CREATE TABLE IF NOT EXISTS intake_mail(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,next_try INTEGER NOT NULL,payload TEXT NOT NULL,attempts INTEGER NOT NULL)")
     c.execute("CREATE TABLE IF NOT EXISTS ai_token_metrics(user_id TEXT NOT NULL,day TEXT NOT NULL,area TEXT NOT NULL,model TEXT NOT NULL,reported INTEGER NOT NULL DEFAULT 0,input_tokens INTEGER NOT NULL DEFAULT 0,output_tokens INTEGER NOT NULL DEFAULT 0,cached_tokens INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(user_id,day,area,model))")
@@ -967,7 +966,7 @@ class Handler(BaseHTTPRequestHandler):
                 prefs=b.get("preferences",[])
                 if not isinstance(prefs,list) or len(prefs)>6 or any(not isinstance(x,str) or len(x)>100 for x in prefs):raise Error(400,"Некорректные предпочтения")
                 ident=b.get("submissionId","")
-                if not isinstance(ident,str) or not re.fullmatch(r"[a-f0-9-]{36}",ident):raise Error(400,"Некорректный идентификатор")
+                if not isinstance(ident,str) or not re.fullmatch(r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}",ident):raise Error(400,"Некорректный идентификатор")
                 existing=c.execute("SELECT user_id FROM intake_receipts WHERE id=?",(ident,)).fetchone()
                 if existing:
                     if existing[0]!=u["id"]:raise Error(409,"Повторите отправку")
@@ -1004,6 +1003,7 @@ class Handler(BaseHTTPRequestHandler):
                 b=self.body()
                 if b.get("owner")!=ids(c,u["id"]).get("specialist"):raise Error(403,"Неверный владелец")
                 c.execute("DELETE FROM intake_queue WHERE user_id=? AND id=?",(u["id"],str(b.get("id",""))))
+                c.commit()
                 return self.reply(200,{"ok":True})
         raise Error(404,"Не найдено")
     def dispatch(self):
