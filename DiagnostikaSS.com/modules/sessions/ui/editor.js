@@ -330,7 +330,7 @@ function openSessionEditor(c,s,number){
   const planInline=createInlineRich(planInput,planRichHtml,'План на сессию',(html,text)=>{
     planRichHtml=html;planRichBase=text;
   });
-  if(planned){
+  {
     const aiBtn=document.createElement('button');aiBtn.type='button';aiBtn.className='session-plan-ai-btn';aiBtn.textContent='Сформировать план · AI';
     const aiStatus=document.createElement('div');aiStatus.className='session-plan-editor-hint';aiStatus.setAttribute('role','status');
     planRichRow.prepend(aiBtn);planBlock.append(aiStatus);
