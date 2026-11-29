@@ -84,7 +84,7 @@
         "sendBody": true,
         "contentType": "raw",
         "rawContentType": "application/json",
-        "body": "={{ JSON.stringify({ model: 'gpt-5.6-luna', instructions: $json.instructions, input: [{ role: 'user', content: [{type:'input_text',text:$json.prompt}, ...($json.imageContent || [])] }], max_output_tokens: 1800 }) }}",
+        "body": "={{ JSON.stringify({ model: 'gpt-5.6-luna', instructions: $json.instructions, input: [{ role: 'user', content: [{type:'input_text',text:$json.prompt}, ...($json.imageContent || [])] }], max_output_tokens: 4000 }) }}",
         "options": {
           "timeout": 60000
         }
@@ -100,7 +100,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const r=$json||{};\nlet text=String(r.output_text||'').trim();\nif(!text&&Array.isArray(r.output)){for(const item of r.output){for(const part of item?.content||[]){if(part?.type==='output_text'&&part?.text)text+=String(part.text);}}}\ntext=text.trim();\nif(!text)throw new Error('OpenAI не вернул текст');\nreturn [{json:{reply:text,processedImageCount:Number($('Подготовить контекст').first().json.processedImageCount)||0}}];"
+        "jsCode": "const r=$json||{};\nlet text=String(r.output_text||'').trim();\nif(!text&&Array.isArray(r.output)){for(const item of r.output){for(const part of item?.content||[]){if(part?.type==='output_text'&&part?.text)text+=String(part.text);}}}\ntext=text.trim();\nif(!text)throw new Error('OpenAI не вернул текст');\nreturn [{json:{reply:text,incomplete:r.status==='incomplete',reason:r.incomplete_details?.reason||'',processedImageCount:Number($('Подготовить контекст').first().json.processedImageCount)||0}}];"
       },
       "id": "b1c9d8a0-18ce-4d94-8d16-2fe54a8a1006",
       "name": "Подготовить ответ",
