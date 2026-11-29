@@ -270,10 +270,10 @@ function openSessionEditor(c,s,number){
   let planRichHtml=String(s.planRichHtml||'');
   let planRichBase=String(s.plan||'');
   const planRichRow=document.createElement('div');planRichRow.className='session-rich-launch';
-  const planFull=document.createElement('button');planFull.type='button';planFull.textContent='⛶ На весь экран · Форматирование';
+  const planFull=document.createElement('button');planFull.type='button';planFull.textContent='⛶ На весь экран';
   planFull.onclick=()=>{
     const helper=window.DiagnostikaSessionRichEditor;
-    if(!helper)return alert('Редактор форматирования ещё загружается.');
+    if(!helper)return alert('Редактор ещё загружается.');
     helper.open({title:'План на сессию',textarea:planInput,
       html:planInput.value===planRichBase?planRichHtml:'',
       onApply:result=>{planRichHtml=result.html;planRichBase=result.text;planInline.assign(result.html,result.text);}
@@ -287,10 +287,10 @@ function openSessionEditor(c,s,number){
   let notesRichHtml=String(s.notesRichHtml||'');
   let notesRichBase=String(s.notes||'');
   const notesRichRow=document.createElement('div');notesRichRow.className='session-rich-launch';
-  const notesFull=document.createElement('button');notesFull.type='button';notesFull.textContent='⛶ На весь экран · Форматирование';
+  const notesFull=document.createElement('button');notesFull.type='button';notesFull.textContent='⛶ На весь экран';
   notesFull.onclick=()=>{
     const helper=window.DiagnostikaSessionRichEditor;
-    if(!helper)return alert('Редактор форматирования ещё загружается.');
+    if(!helper)return alert('Редактор ещё загружается.');
     helper.open({title:'Заметки после сессии',textarea:ta,
       html:ta.value===notesRichBase?notesRichHtml:'',
       onApply:result=>{notesRichHtml=result.html;notesRichBase=result.text;notesInline.assign(result.html,result.text);}
@@ -345,7 +345,7 @@ function openSessionEditor(c,s,number){
         const result=await api.generate(c,s,selected,number,t=>{aiStatus.textContent=t});
         if(!dlg.open)return;
         if(link.value!==selected||planInput.value!==original){aiStatus.textContent='Запрос или план изменился. Ответ не применён.';return;}
-        planInput.value=result.text;planRichBase=result.text;planRichHtml=richHelper?.plainToHtml?.(result.text)||'';
+        planInput.value=result.text;planRichBase=result.text;planRichHtml=richHelper?.cleanHtml?.(result.html)||richHelper?.plainToHtml?.(result.text)||'';
         planInline.assign(planRichHtml,result.text);
         planInput.dispatchEvent(new Event('input',{bubbles:true}));
         aiStatus.textContent='Учтены предыдущие сессии: '+result.sessions+'; текстовые файлы: '+result.count+'. Проверьте и сохраните план.';
