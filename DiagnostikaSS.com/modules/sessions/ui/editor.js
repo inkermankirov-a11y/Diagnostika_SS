@@ -477,7 +477,36 @@ function openSessionEditor(c,s,number){
     dlg.close();
   };
   actions.append(cancel,saveBtn);
-  wrap.append(h,plannedBanner,grid,planBlock,notesLabel,notesRichRow,ta,notesInline.view,youtubeBlock,mediaBlock,localHint,actions);dlg.appendChild(wrap);document.body.appendChild(dlg);
+  const menu=document.createElement('nav');menu.className='session-section-menu';menu.setAttribute('aria-label','Разделы сессии');
+  menu.style.cssText='display:flex;flex-wrap:wrap;gap:6px;padding:8px 0;position:sticky;top:0;z-index:3;background:var(--session-menu-bg,#edf2f7)';
+  const groups=new Map(),buttons=new Map();
+  let activeSection=planned?'plan':'results';
+  const selectSection=(key)=>{
+    activeSection=key;
+    for(const [id,nodes] of groups)for(const node of nodes)node.hidden=id!==key;
+    for(const [id,button] of buttons){const active=id===key;button.setAttribute('aria-pressed',String(active));button.classList.toggle('primary',active);button.style.background=active?'#24578c':'';button.style.color=active?'#fff':'';}
+  };
+  const addSection=(key,label,nodes)=>{
+    if(!groups.has(key)){
+      const button=document.createElement('button');button.type='button';button.textContent=label;button.style.cssText='flex:1 1 auto;padding:8px 10px;white-space:nowrap';button.onclick=()=>selectSection(key);
+      buttons.set(key,button);menu.append(button);groups.set(key,[]);
+    }
+    groups.get(key).push(...nodes);
+    selectSection(activeSection);
+  };
+  wrap.append(h,plannedBanner,grid,menu,planBlock,notesLabel,notesRichRow,ta,notesInline.view,youtubeBlock,mediaBlock,localHint,actions);
+  addSection('plan','План',[planBlock]);
+  addSection('results','Итоги',[]);
+  addSection('recommendations','Рекомендации',[]);
+  addSection('notes','Заметки',[notesLabel,notesRichRow,ta,notesInline.view]);
+  addSection('materials','Материалы',[youtubeBlock,mediaBlock,localHint]);
+  addSection('ai','ИИ-помощник',[]);
+  // Keep the legacy plain input hidden when the rich editor is available.
+  if(richHelper)ta.classList.add('session-rich-original-input');
+  dlg.sessionSections={add:addSection,select:selectSection,current:()=>activeSection};
+  const sectionStyle=document.createElement('style');sectionStyle.textContent='.session-edit-card > [hidden],.session-edit-card .session-tab-panel[hidden]{display:none!important}.session-edit-card .session-rich-original-input{display:none!important}.session-edit-card .session-section-menu button{min-height:32px}.session-edit-card .session-edit-actions{position:sticky;bottom:0;z-index:2;background:var(--session-menu-bg,#edf2f7);padding-top:8px}';
+  dlg.appendChild(sectionStyle);
+  dlg.appendChild(wrap);document.body.appendChild(dlg);
   dlg.dataset.noBackdropClose='1';
   dlg.addEventListener('cancel',event=>{event.preventDefault();requestClose();});
   dlg.addEventListener('click',event=>{if(event.target===dlg)requestClose();});
