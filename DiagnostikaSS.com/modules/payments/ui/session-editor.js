@@ -165,14 +165,13 @@
     return id?ui()?.sessionById?.(c,id)||null:null;
   }
   function enhanceDialog(dlg,clientRef=null,sessionRef=null){
-    if(!dlg||dlg.dataset.paymentEditorReady==='1')return;
+    if(!dlg||!dlg.open||dlg.querySelector('.session-editor-payment'))return;
     const grid=dlg.querySelector('.session-edit-grid'),requestSelect=grid?.querySelector('select:not(.session-format-select)');if(!grid)return;
     const c=clientRef||currentClient(),s=sessionRef||getDialogSession(c,dlg);if(!c||!s)return;
     dlg.dataset.sessionId=s.id;
     if(grid.querySelector('.session-editor-payment'))return;
     const dateInput=grid.querySelector('input[type="date"]');
-    const dateWrap=document.createElement('div');dateWrap.className='session-date-payment-wrap';
-    if(dateInput){dateInput.parentNode.insertBefore(dateWrap,dateInput);dateWrap.appendChild(dateInput);}else grid.prepend(dateWrap);
+    const dateWrap=document.createElement('div');dateWrap.className='session-date-payment-wrap';dateWrap.style.cssText='grid-column:1 / -1;display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;gap:8px';grid.append(dateWrap);
     const box=document.createElement('div');
     box.className='session-editor-payment';
     box.innerHTML='<span class="session-editor-payment-label">Оплата:</span><button type="button" class="tk-btn session-editor-payment-state session-payment-toggle-stable"></button><div class="session-editor-payment-amount-wrap" hidden><span class="session-editor-payment-amount-label">Сумма:</span><input class="session-editor-payment-amount" type="number" min="0" step="100" placeholder="0"><span class="session-editor-payment-currency">₽</span></div>';
@@ -184,6 +183,7 @@
     installmentReceipt.className='session-editor-installment-receipt';
     installmentReceipt.hidden=true;
     dateWrap.appendChild(installmentReceipt);
+    const format=grid.querySelector('.session-format-field');if(format)dateWrap.append(format);
     const btn=box.querySelector('.session-editor-payment-state');
     const amountWrap=box.querySelector('.session-editor-payment-amount-wrap');
     const amountInput=box.querySelector('.session-editor-payment-amount');
@@ -292,12 +292,13 @@
   function refresh(){for(const [dlg,controller] of dialogControllers){if(!dlg.isConnected){dialogControllers.delete(dlg);continue;}controller.render?.();}renderPaymentLedger();}
   document.addEventListener('diagnostika:session-editor-opened',event=>{
     const detail=event.detail||{};
-    enhanceDialog(detail.dialog,detail.client,detail.session);
+    const mount=()=>{try{enhanceDialog(detail.dialog,detail.client,detail.session);}catch(error){console.error('Session payment editor:',error);}};
+    mount();queueMicrotask(mount);setTimeout(mount,150);
   });
   document.addEventListener('input',e=>{if(e.target?.id==='sessionBasePrice'||e.target?.id==='sessionDiscount')setTimeout(renderPaymentLedger,0);});
   document.addEventListener('change',e=>{if(e.target?.id==='paymentMode'||e.target?.id==='sessionBasePrice'||e.target?.id==='sessionDiscount')setTimeout(refresh,0);});
   const events=window.DiagnostikaPlatform?.events;
   for(const type of ['payment:updated','payment:added','payment:deleted','session-payment:updated','session:updated','session:deleted'])events?.on?.(type,()=>setTimeout(refresh,0));
   setTimeout(refresh,0);
-  window.DiagnostikaSessionPaymentEditor=Object.freeze({refresh});
+  window.DiagnostikaSessionPaymentEditor=Object.freeze({refresh,enhanceDialog});
 })();
