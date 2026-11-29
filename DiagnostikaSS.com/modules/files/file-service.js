@@ -82,9 +82,10 @@
         const store=tx.objectStore(STORE_NAME);
         let req;
         if(filter.sessionId!==undefined&&filter.sessionId!==null&&filter.sessionId!==''){
-          req=store.index('sessionId').getAll(IDBKeyRange.only(filter.sessionId));
+          // Legacy IDs may be numeric or strings; compare normalized IDs below.
+          req=store.getAll();
         }else if(filter.clientId!==undefined&&filter.clientId!==null&&filter.clientId!==''){
-          req=store.index('clientId').getAll(IDBKeyRange.only(filter.clientId));
+          req=store.getAll();
         }else{
           req=store.getAll();
         }
