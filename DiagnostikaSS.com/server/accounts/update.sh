@@ -16,7 +16,7 @@ trap 'rm -rf "$work"' EXIT
 rev=$(git -C "$ROOT" rev-parse HEAD)
 mkdir "$work/new" "$work/test"
 changed=0
-for f in mascot-guide.webp mascot-pricing.webp zabvenye-orb.webp ui.css ui.js index.html service.py; do
+for f in mascot-guide.webp mascot-pricing.webp zabvenye-orb.webp ui.css ui.js index.html service.py intake.html intake.css intake.js; do
   git -C "$ROOT" show "$rev:DiagnostikaSS.com/server/accounts/$f" > "$work/new/$f"
   test -s "$work/new/$f"
   cmp -s "$work/new/$f" "$APP/$f" || changed=1
@@ -33,7 +33,7 @@ PY
   install -d -m 0700 "$BACK"
   install -m 0600 "$work/test/accounts.sqlite3" "$BACK/accounts.sqlite3.new"
   mv "$BACK/accounts.sqlite3.new" "$BACK/accounts.sqlite3"
-  for f in mascot-guide.webp mascot-pricing.webp zabvenye-orb.webp ui.css ui.js index.html service.py; do if test -f "$APP/$f"; then install -m 0600 "$APP/$f" "$BACK/$f"; fi; done
+  for f in mascot-guide.webp mascot-pricing.webp zabvenye-orb.webp ui.css ui.js index.html service.py intake.html intake.css intake.js; do if test -f "$APP/$f"; then install -m 0600 "$APP/$f" "$BACK/$f"; fi; done
   ACCOUNT_DATA="$work/test" python3 - "$work/new/service.py" <<'PY'
 import sys,runpy,secrets
 m=runpy.run_path(sys.argv[1])
@@ -55,7 +55,7 @@ with m["db"]() as c:
     assert m["notification_count"](c,uid)==0
 print("Migration and registry smoke test passed")
 PY
-  for f in mascot-guide.webp mascot-pricing.webp zabvenye-orb.webp ui.css ui.js index.html service.py; do
+  for f in mascot-guide.webp mascot-pricing.webp zabvenye-orb.webp ui.css ui.js index.html service.py intake.html intake.css intake.js; do
     install -m 0644 "$work/new/$f" "$APP/$f.new"
     mv "$APP/$f.new" "$APP/$f"
   done
