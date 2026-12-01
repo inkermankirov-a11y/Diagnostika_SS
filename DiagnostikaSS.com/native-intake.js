@@ -131,7 +131,7 @@
       toolbar.append(make('strong','Вопрос '+(index+1)+(q.hidden?' · Скрыт':'')));
       const move=delta=>{const target=index+delta;if(target<0||target>=draft.questions.length)return;[draft.questions[index],draft.questions[target]]=[draft.questions[target],draft.questions[index]];renderEditor()};
       const up=actionButton('↑',()=>move(-1)),down=actionButton('↓',()=>move(1));up.title='Выше';down.title='Ниже';up.disabled=index===0;down.disabled=index===draft.questions.length-1;
-      toolbar.append(up,down,actionButton(q.hidden?'Показать':'Скрыть',()=>{q.hidden=!q.hidden;renderEditor()}),actionButton('Удалить',()=>{draft.questions.splice(index,1);renderEditor()},'danger'));
+      toolbar.append(up,down,actionButton(q.hidden?'Показать':'Скрыть',()=>{q.hidden=!q.hidden;renderEditor()}),actionButton('Удалить',()=>{if(window.confirm('Удалить вопрос из шаблона? Чтобы временно убрать его из анкеты, используйте «Скрыть».')){draft.questions.splice(index,1);renderEditor()}},'danger'));
       card.append(toolbar,field('Вопрос',q.label,v=>q.label=v));
       const row=make('div',null,'native-editor-grid'),typeLabel=make('label','Тип ответа','native-editor-field'),type=make('select'),stepLabel=make('label','Раздел','native-editor-field'),step=make('select');
       for(const [id,title] of types){const o=make('option',title);o.value=id;type.append(o)}type.value=q.type;type.onchange=()=>{q.type=type.value;renderEditor()};
@@ -144,7 +144,7 @@
     root.append(list);
     const add=actionButton('+ Добавить вопрос',()=>{if(draft.questions.length>=33){inform('Максимум 33 вопроса.');return}draft.questions.push({id:'q_'+crypto.randomUUID().replaceAll('-',''),label:'',type:'text',required:false,step:1,options:[],hidden:false});renderEditor();root.querySelector('.native-question-card:last-child input')?.focus()});
     const save=actionButton('Сохранить анкету',()=>saveForm(),'primary'),cancel=actionButton('Отмена',()=>{if(saving)return;draft=null;renderForms();inform('')});
-    root.append(add,make('p','Согласие на обработку персональных данных и проверка безопасности — служебные элементы завершения, не вопросы анкеты.','native-intake-hint'));const footer=make('div',null,'native-editor-grid');footer.append(cancel,save);root.append(footer);dialog.scrollTop=scroll;
+    root.append(add,make('p','Согласие на обработку персональных данных и проверка безопасности остаются обязательными служебными элементами завершения.','native-intake-hint'));const footer=make('div',null,'native-editor-grid');footer.append(cancel,save);root.append(footer);dialog.scrollTop=scroll;
   }
   async function saveForm(){
     if(!guarded()||!draft)return;
