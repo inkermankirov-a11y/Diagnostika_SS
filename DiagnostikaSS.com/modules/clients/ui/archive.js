@@ -69,7 +69,7 @@
 
       const info=document.createElement('div');
       info.innerHTML='<div class="archive-name"></div><div class="archive-meta"></div>';
-      info.querySelector('.archive-name').textContent=c.name||'Без имени';
+      info.querySelector('.archive-name').textContent=(window.DiagnostikaClientNames?.display(c)??(c.name||'Без имени'));
       info.querySelector('.archive-meta').textContent=`${c.city||'Город не указан'} · ${formatArchivedAt(c.archivedAt)}`;
 
       const actions=document.createElement('div');
