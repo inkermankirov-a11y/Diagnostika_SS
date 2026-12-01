@@ -896,6 +896,17 @@ def default_intake():
         q("preferences","Что особенно важно в работе со специалистом?","multi",3,False,["Чтобы меня слышали и понимали","Бережный подход","Конкретный результат","Понятность метода","Опыт специалиста","Комфорт в общении"]),
         q("additional","Есть ли что-то ещё, что вы хотели бы сообщить?","textarea",3)
     ]}
+# Version 2 stores every question explicitly, including the former implicit fields.
+# Older saved forms are expanded on read; their links and revisions stay intact.
+def intake_all_questions(definition):
+    if definition.get("questionSchema")==2:
+        questions=definition["questions"]
+    else:
+        core=list(INTAKE_CORE)
+        extra=definition["questions"]
+        questions=[core[0]]+[q for q in extra if q["step"]==0]+core[1:]+[q for q in extra if q["step"]!=0]
+    return [{**q,"hidden":q.get("hidden",False)} for q in questions]
+
 def intake_definition(value):
     if not isinstance(value,dict):raise Error(400,"Некорректная анкета")
     def field(key,limit,required=False):
@@ -904,30 +915,34 @@ def intake_definition(value):
         return v.strip()
     result={"title":field("title",120,True),"intro":field("intro",1500),"invite":field("invite",1500),"questions":[]}
     questions=value.get("questions")
-    if not isinstance(questions,list) or len(questions)>30:raise Error(400,"Максимум 30 дополнительных вопросов")
-    used={q["id"] for q in INTAKE_CORE}; labels={q["label"].casefold() for q in INTAKE_CORE}
+    full=value.get("questionSchema")==2
+    if not isinstance(questions,list) or len(questions)>(33 if full else 30):raise Error(400,"Максимум 33 вопроса")
+    used=set() if full else {q["id"] for q in INTAKE_CORE}; labels=set() if full else {q["label"].casefold() for q in INTAKE_CORE}
     labels.update(("__proto__","constructor","prototype"))
     for q in questions:
         if not isinstance(q,dict):raise Error(400,"Некорректный вопрос")
         ident,label,typ,step=q.get("id"),q.get("label"),q.get("type"),q.get("step")
-        if not isinstance(ident,str) or not (ident in ("lastName","age","city","request","duration","impact","previous","outcome","preferences","additional") or re.fullmatch(r"q_[a-f0-9]{32}",ident)) or ident in used:raise Error(400,"Повторяющийся или неверный идентификатор вопроса")
+        if not isinstance(ident,str) or not (ident in ("firstName","contactMethod","contact","lastName","age","city","request","duration","impact","previous","outcome","preferences","additional") or re.fullmatch(r"q_[a-f0-9]{32}",ident)) or ident in used:raise Error(400,"Повторяющийся или неверный идентификатор вопроса")
         if not isinstance(label,str) or not label.strip() or len(label)>300 or label.strip().casefold() in labels:raise Error(400,"Вопросы должны иметь разные непустые названия")
         if typ not in ("text","textarea","number","select","multi","scale") or type(step) is not int or step not in range(4) or type(q.get("required")) is not bool:raise Error(400,"Некорректные параметры вопроса")
-        if ident in ("lastName","city","age") and (step!=0 or typ!=("number" if ident=="age" else "text")):raise Error(400,"Поля профиля должны оставаться контактными")
+        profile_types={"firstName":"text","lastName":"text","city":"text","age":"number","contactMethod":"select","contact":"text"}
+        if ident in profile_types and typ!=profile_types[ident]:raise Error(400,"Тип поля профиля не может быть изменён")
+        if type(q.get("hidden",False)) is not bool:raise Error(400,"Некорректная видимость вопроса")
         opts=q.get("options",[])
         if typ in ("select","multi"):
             if not isinstance(opts,list) or not 1<=len(opts)<=20 or any(not isinstance(x,str) or not x.strip() or len(x)>160 for x in opts):raise Error(400,"Добавьте от 1 до 20 вариантов ответа")
             opts=[x.strip() for x in opts]
             if len(set(opts))!=len(opts):raise Error(400,"Варианты ответа не должны повторяться")
+            if ident=="contactMethod" and any(x not in INTAKE_CORE[1]["options"] for x in opts):raise Error(400,"Выберите поддерживаемый способ связи: MAX, VK, Telegram или Телефон")
         else:opts=[]
         used.add(ident);labels.add(label.strip().casefold())
-        result["questions"].append({"id":ident,"label":label.strip(),"type":typ,"step":step,"required":q["required"],"options":opts})
+        result["questions"].append({"id":ident,"label":label.strip(),"type":typ,"step":step,"required":q["required"],"options":opts,"hidden":q.get("hidden",False)})
+    if full:
+        if not any(not q["hidden"] for q in result["questions"]):raise Error(400,"Оставьте хотя бы один видимый вопрос")
+        result["questionSchema"]=2
     return result
 def intake_questions(definition):
-    core=list(INTAKE_CORE)
-    extra=definition["questions"]
-    # Name, optional identity fields, then contact method and contact.
-    return [core[0]]+[q for q in extra if q["step"]==0]+core[1:]+[q for q in extra if q["step"]!=0]
+    return [q for q in intake_all_questions(definition) if not q["hidden"]]
 def intake_default_row(c,uid):
     c.execute("INSERT OR IGNORE INTO intake_forms(user_id,id,token,revision,definition,active) VALUES(?,'default',NULL,1,?,1)",(uid,json.dumps(default_intake(),ensure_ascii=False)))
     return c.execute("SELECT * FROM intake_forms WHERE user_id=? AND id='default'",(uid,)).fetchone()
@@ -945,7 +960,8 @@ def intake_default_alias(c,uid):
     return token
 def intake_form_view(c,row):
     token=row["token"] or intake_default_alias(c,row["user_id"])
-    return {"id":row["id"],"revision":row["revision"],"url":ORIGIN+"/account/f#"+token,**json.loads(row["definition"])}
+    definition=json.loads(row["definition"])
+    return {"id":row["id"],"revision":row["revision"],"url":ORIGIN+"/account/f#"+token,**definition,"questionSchema":2,"questions":intake_all_questions(definition)}
 def intake_validate_answers(definition,values):
     if not isinstance(values,dict):raise Error(400,"Некорректные ответы")
     questions=intake_questions(definition)
@@ -972,8 +988,9 @@ def intake_validate_answers(definition,values):
             if q["required"] and not v:raise Error(400,"Заполните обязательные поля")
             a[ident]=v;answers[label]=v;labels.append([label,label])
         if labels:sections.append([heading,labels])
-    p={"name":(a["firstName"]+" "+a.get("lastName","")).strip(),"age":a.get("age",""),"city":a.get("city",""),"contactMethod":a["contactMethod"]}
-    p[{"MAX":"max","VK":"vk","Telegram":"telegram","Телефон":"phone"}[a["contactMethod"]]]=a["contact"]
+    p={"name":(a.get("firstName","")+" "+a.get("lastName","")).strip() or "Новый клиент","age":a.get("age",""),"city":a.get("city",""),"contactMethod":a.get("contactMethod","")}
+    contact_key={"MAX":"max","VK":"vk","Telegram":"telegram","Телефон":"phone"}.get(p["contactMethod"])
+    if contact_key and a.get("contact"):p[contact_key]=a["contact"]
     return p,answers,sections
 
 INTAKE_MAIL_SECTIONS=(
@@ -1167,7 +1184,7 @@ class Handler(BaseHTTPRequestHandler):
                 rows=c.execute("SELECT * FROM intake_forms WHERE user_id=? AND active=1 ORDER BY id!='default',rowid",(u["id"],)).fetchall()
                 result=[intake_form_view(c,row) for row in rows]
                 c.commit()
-                return self.reply(200,{"forms":result,"email":u["email"],"owner":ids(c,u["id"]).get("specialist")})
+                return self.reply(200,{"forms":result,"email":u["email"],"owner":ids(c,u["id"]).get("specialist"),"newQuestions":intake_all_questions({"questions":[]})})
             if path=="/account/api/intake-forms" and self.command=="POST":
                 b=self.body(500000)
                 action=b.get("action")
@@ -1188,6 +1205,7 @@ class Handler(BaseHTTPRequestHandler):
                         c.commit()
                         return self.reply(200,{"ok":True})
                     definition=intake_definition(b.get("definition"))
+                    if json.loads(row["definition"]).get("questionSchema")==2 and definition.get("questionSchema")!=2:raise Error(409,"Редактор обновился. Обновите страницу.")
                     c.execute("UPDATE intake_forms SET definition=?,revision=revision+1 WHERE user_id=? AND id=?",(json.dumps(definition,ensure_ascii=False),u["id"],ident))
                 else:raise Error(400,"Неизвестное действие")
                 row=c.execute("SELECT * FROM intake_forms WHERE user_id=? AND id=?",(u["id"],ident)).fetchone()
