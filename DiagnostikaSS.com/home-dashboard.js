@@ -99,9 +99,10 @@
   const heroActions=$('#hdHeroActions');
   const summary=$('#hdSummary');
 
+  const clientName=c=>(window.DiagnostikaClientNames?.display(c)??(c.name||'Без имени'));
   const placeholderName=v=>{
     const s=String(v||'').trim().toLowerCase();
-    return !s||['новый клиент','new client','nouveau client','neuer kunde','nuovo cliente'].includes(s);
+    return !s||['новый клиент','new client','nouveau client','neuer kunde','neuer klient','nuovo cliente'].includes(s);
   };
   const initials=name=>{
     const p=String(name||'').trim().split(/\s+/).filter(Boolean);
@@ -1071,7 +1072,7 @@
       .filter(({c})=>{
         if(!matchesClientFilter(c))return false;
         if(!q)return true;
-        return [c.name,c.city,c.phone,c.email].some(v=>String(v||'').toLowerCase().includes(q));
+        return [clientName(c),c.name,c.city,c.phone,c.email].some(v=>String(v||'').toLowerCase().includes(q));
       })
       .sort((a,b)=>{
         if(a.pinned!==b.pinned)return a.pinned?-1:1;
@@ -1086,7 +1087,7 @@
       const row=document.createElement('div');
       row.className='hd-client-row'+(dashboardView==='client'&&String(c.id)===String(activeId)?' active':'');
       row.dataset.id=c.id;
-      const avatar=c.photoData?`<div class="hd-avatar"><img src="${esc(c.photoData)}" alt=""></div>`:`<div class="hd-avatar">${esc(initials(c.name))}</div>`;
+      const avatar=c.photoData?`<div class="hd-avatar"><img src="${esc(c.photoData)}" alt=""></div>`:`<div class="hd-avatar">${esc(initials(clientName(c)))}</div>`;
       const unpaid=unpaidSessionCount(c);
       const flag=unpaid?`<span class="hd-unpaid-flag" aria-label="Есть неоплаченные сессии" title="Есть неоплаченные сессии">⚑</span>`:'';
       const newClient=isNewClient(c);
@@ -1108,7 +1109,7 @@
       const pin=pinned?`<span class="hd-client-pin" aria-label="Закреплённый клиент" title="Закреплён">📌</span>`:'';
       row.classList.toggle('pinned',pinned);
       row.classList.toggle('new-client',newClient);
-      row.innerHTML=`${avatar}<div class="hd-client-info"><div class="hd-client-name">${esc(c.name||'Без имени')}</div><div class="hd-client-meta">${esc(clientMeta(c))}</div></div><div class="hd-client-tools"><span class="hd-client-pin-cell">${pin}</span><span class="hd-client-status-stack" aria-label="Статусы клиента"><span class="hd-client-status-slot hd-client-status-top">${upcomingDot}</span><span class="hd-client-status-slot hd-client-status-middle">${reminderDot}</span><span class="hd-client-status-slot hd-client-status-bottom">${flag}</span></span><button class="hd-client-more" type="button" title="Действия с клиентом" aria-haspopup="menu" aria-expanded="false">⋮</button></div>`;
+      row.innerHTML=`${avatar}<div class="hd-client-info"><div class="hd-client-name">${esc(clientName(c))}</div><div class="hd-client-meta">${esc(clientMeta(c))}</div></div><div class="hd-client-tools"><span class="hd-client-pin-cell">${pin}</span><span class="hd-client-status-stack" aria-label="Статусы клиента"><span class="hd-client-status-slot hd-client-status-top">${upcomingDot}</span><span class="hd-client-status-slot hd-client-status-middle">${reminderDot}</span><span class="hd-client-status-slot hd-client-status-bottom">${flag}</span></span><button class="hd-client-more" type="button" title="Действия с клиентом" aria-haspopup="menu" aria-expanded="false">⋮</button></div>`;
       row.onclick=e=>{if(e.target.closest('.hd-client-more'))return;selectClient(c.id);};
       row.querySelector('.hd-client-more').onclick=e=>{e.stopPropagation();openClientMenu(c,e.currentTarget);};
       row.querySelectorAll('.hd-upcoming-session-dot').forEach(bindUpcomingTooltip);
@@ -1123,7 +1124,7 @@
   function renderHero(){
     const c=currentClient();
     mainInner.classList.toggle('has-client',!!c);
-    const meaningful=c&&!placeholderName(c.name);
+    const meaningful=c&&!(window.DiagnostikaClientNames?.isDefault(c)??placeholderName(c.name));
     heroActions.innerHTML='';
     summary.innerHTML='';
     summary.hidden=true;
@@ -1138,13 +1139,13 @@
     }
 
     if(!meaningful){
-      heroTitle.textContent='Новый клиент';
+      heroTitle.textContent=clientName(c);
       heroSub.textContent='Заполните карточку клиента. После сохранения здесь появятся его данные.';
       const card=document.createElement('button');card.className='hd-primary';card.type='button';card.textContent='Заполнить карточку клиента';card.onclick=openCard;heroActions.appendChild(card);
       return;
     }
 
-    heroTitle.textContent=c.name;
+    heroTitle.textContent=clientName(c);
     heroSub.textContent=clientMeta(c);
     const card=document.createElement('button');card.className='hd-secondary';card.type='button';card.textContent='Карточка клиента';card.onclick=openCard;
     heroActions.append(card);
