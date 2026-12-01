@@ -136,5 +136,55 @@ with tempfile.TemporaryDirectory() as tmp:
         call("forms",{"action":"archive","id":new["id"],"revision":2},"one")
         call("public",{"token":newtoken,"action":"info"},expected=404)
         assert len(call("forms",cookie="one")["forms"])==1 and call("inbox",cookie="one")["submissions"][0]["externalId"]==custom["submissionId"]
-        print("PASS: intake ownership, editable templates, versioning, independent links, immutable answers, email and archive")
+        # Old saved templates must show the exact same questions in editor and public form.
+        original=call("forms",cookie="two")["forms"][0]
+        assert original["questionSchema"]==2
+        old_token=original["url"].split("#")[1]
+        visible=call("public",{"token":old_token,"action":"info"})["form"]["questions"]
+        assert len(original["questions"])==13 and original["questions"]==visible
+        assert original["questions"][0]["id"]=="firstName"
+        assert original["questions"][0]["required"] is True
+        assert all(not q["hidden"] for q in original["questions"])
+        definition={**original,"questions":[{**q} for q in original["questions"]]}
+        hidden_ids={"firstName","contactMethod","contact","request","lastName"}
+        for q in definition["questions"]:
+            if q["id"] in hidden_ids:q["hidden"]=True
+            if q["id"]=="city":q["label"]="Ваш город"
+        saved=call("forms",{"action":"save","id":"default","revision":original["revision"],"definition":definition},"two")["form"]
+        assert saved["url"]==original["url"] and len(saved["questions"])==13
+        assert {q["id"] for q in saved["questions"] if q["hidden"]}==hidden_ids
+        assert next(q for q in saved["questions"] if q["id"]=="firstName")["required"]
+        public=call("public",{"token":old_token,"action":"info"})["form"]
+        assert {q["id"] for q in public["questions"]}=={q["id"] for q in saved["questions"]}-hidden_ids
+        assert not any(q["hidden"] for q in public["questions"])
+        masked={"token":old_token,"submissionId":str(uuid.uuid4()),"consent":True,"consentVersion":"intake-v2","captcha":"test","revision":saved["revision"],"values":{"city":"Тестовый город"}}
+        call("public",{**masked,"values":{**masked["values"],"firstName":"injected"}},expected=400)
+        call("public",masked)
+        masked_row=next(x for x in call("inbox",cookie="two")["submissions"] if x["externalId"]==masked["submissionId"])
+        assert masked_row["profile"]["name"]=="Новый клиент"
+        assert masked_row["profile"]["city"]=="Тестовый город" and masked_row["profile"]["contactMethod"]==""
+        assert masked_row["answers"]["Ваш город"]=="Тестовый город"
+        for label in ("Имя","Фамилия","Как удобнее связаться?","Контакт для связи","С чем вам хотелось бы разобраться?"):
+            assert label not in masked_row["answers"]
+        g["send_next_intake"]()
+        assert len(sent)==4 and sent[-1][0]=="two@example.invalid"
+        assert "Ваш город" in sent[-1][3] and "С чем вам хотелось бы разобраться?" not in sent[-1][3]
+        # Unhide without losing original required flag; rename and make first name optional.
+        restored={**saved,"questions":[{**q,"hidden":False} if q["id"]=="firstName" else q for q in saved["questions"]]}
+        name=next(q for q in restored["questions"] if q["id"]=="firstName")
+        name["label"]="Как к вам обращаться?"
+        reopened=call("forms",{"action":"save","id":"default","revision":saved["revision"],"definition":restored},"two")["form"]
+        call("public",{**masked,"submissionId":str(uuid.uuid4()),"revision":reopened["revision"]},expected=400)
+        name["required"]=False
+        optional=call("forms",{"action":"save","id":"default","revision":reopened["revision"],"definition":restored},"two")["form"]
+        assert next(q for q in optional["questions"] if q["id"]=="firstName")["required"] is False
+        assert next(q for q in call("public",{"token":old_token,"action":"info"})["form"]["questions"] if q["id"]=="firstName")["label"]=="Как к вам обращаться?"
+        call("public",{**masked,"submissionId":str(uuid.uuid4()),"revision":optional["revision"]})
+        # Fully hidden forms are invalid; older clients cannot overwrite v2 definitions.
+        call("forms",{"action":"save","id":"default","revision":optional["revision"],"definition":{**optional,"questions":[{**q,"hidden":True} for q in optional["questions"]]}},"two",400)
+        call("forms",{"action":"save","id":"default","revision":optional["revision"],"definition":m["default_intake"]()},"two",409)
+        # Editing the second specialist's template did not change historical answers or first specialist.
+        assert next(x for x in call("inbox",cookie="two")["submissions"] if x["externalId"]==masked["submissionId"])["answers"]==masked_row["answers"]
+        assert len(call("forms",cookie="one")["forms"][0]["questions"])==13
+        print("PASS: all editor fields, hide/show, optional name, immutable answers, email filtering, legacy links and owner isolation")
     finally:server.shutdown();server.server_close()
