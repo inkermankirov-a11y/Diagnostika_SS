@@ -1,0 +1,20 @@
+name: Header localization audit
+on:
+  pull_request:
+    paths:
+      - 'DiagnostikaSS.com/header-utilities.js'
+      - 'DiagnostikaSS.com/i18n.js'
+      - 'DiagnostikaSS.com/weather-locations.json'
+      - 'DiagnostikaSS.com/tests/header-localization.test.cjs'
+      - '.github/workflows/header-localization-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  localization:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --check DiagnostikaSS.com/header-utilities.js
+      - run: node --test DiagnostikaSS.com/tests/header-localization.test.cjs
