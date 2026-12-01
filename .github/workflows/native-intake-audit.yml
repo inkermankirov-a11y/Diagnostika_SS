@@ -19,5 +19,6 @@ jobs:
       - run: python3 -m pip install 'cryptography>=44,<47'
       - run: python3 -m py_compile DiagnostikaSS.com/server/accounts/service.py
       - run: python3 DiagnostikaSS.com/server/accounts/test_intake.py
+      - run: python3 DiagnostikaSS.com/server/accounts/test_intake_access.py
       - run: node --check DiagnostikaSS.com/server/accounts/intake.js && node --check DiagnostikaSS.com/native-intake.js
       - run: bash -n DiagnostikaSS.com/server/accounts/update.sh && bash -n DiagnostikaSS.com/server/accounts/install.sh
