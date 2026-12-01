@@ -12,11 +12,40 @@
     de:{calendar:'Kalender',weather:'Wetter',forecast:'Wetter · 7 Tage',weatherUnavailable:'Keine Daten',retry:'Erneut',cached:'Letzte Daten',converter:'Währungsrechner',from:'Von',to:'Nach',amount:'Betrag',loading:'Laden…',close:'Schließen',local:'Mein Standort',sourceWeather:'Automatische Aktualisierung',sourceCurrency:'Kurse der Zentralbank Russlands',weatherSettings:'Wettereinstellungen',locationMode:'Wetterquelle',myLocation:'Mein Standort',chosenCity:'Gewählte Stadt',city:'Stadt',findCity:'Suchen',saveCity:'Stadt speichern',cityNotFound:'Stadt nicht gefunden',setDefaultPair:'Als Standard speichern',defaultPair:'Standard-Währungspaar',pairIsDefault:'Standard ausgewählt',saveDefaultError:'Währungspaar konnte nicht gespeichert werden'},
     it:{calendar:'Calendario',weather:'Meteo',forecast:'Meteo · 7 giorni',weatherUnavailable:'Nessun dato',retry:'Riprova',cached:'Ultimi dati',converter:'Convertitore valuta',from:'Da',to:'A',amount:'Importo',loading:'Caricamento…',close:'Chiudi',local:'La mia posizione',sourceWeather:'Aggiornamento automatico',sourceCurrency:'Tassi della Banca centrale russa',weatherSettings:'Impostazioni meteo',locationMode:'Fonte meteo',myLocation:'La mia posizione',chosenCity:'Città selezionata',city:'Città',findCity:'Cerca',saveCity:'Salva città',cityNotFound:'Città non trovata',setDefaultPair:'Imposta come predefinita',defaultPair:'Coppia predefinita',pairIsDefault:'Coppia predefinita',saveDefaultError:'Impossibile salvare la coppia nel browser'}
   };
-  const lang=()=>window.DiagnostikaI18n?.language||localStorage.getItem('diagnostika-ui-language')||'en';
+  const locales={ru:'ru-RU',en:'en-GB',fr:'fr-FR',de:'de-DE',it:'it-IT'};
+  const lang=()=>{const l=window.DiagnostikaI18n?.language||document.documentElement.lang||localStorage.getItem('diagnostika-ui-language')||'ru';return locales[l]?l:'ru';};
+  const locale=()=>locales[lang()];
   const tr=()=>LANG[lang()]||LANG.en;
   const weatherMode=()=>localStorage.getItem('diagnostika-weather-mode')||'geo';
   const savedCity=()=>{try{return JSON.parse(localStorage.getItem('diagnostika-weather-city')||'null')}catch(_){return null}};
   const cityOnly=v=>String(v||'').split(',')[0].trim()||tr().weather;
+  // Stable catalog IDs, not translated names, are used for matching and storage.
+  const cityNames={
+    kirov:{de:'Kirow'},moscow:{de:'Moskau',fr:'Moscou',it:'Mosca'},
+    'saint-petersburg':{de:'Sankt Petersburg',fr:'Saint-Pétersbourg',it:'San Pietroburgo'},
+    'nizhny-novgorod':{de:'Nischni Nowgorod',fr:'Nijni Novgorod',it:'Nižnij Novgorod'},
+    yekaterinburg:{de:'Jekaterinburg',fr:'Iekaterinbourg',it:'Ekaterinburg'},
+    novosibirsk:{de:'Nowosibirsk',fr:'Novossibirsk'},
+    frankfurt:{en:'Frankfurt am Main',de:'Frankfurt am Main',fr:'Francfort-sur-le-Main',it:'Francoforte sul Meno'},
+    berlin:{it:'Berlino'},munich:{de:'München',fr:'Munich',it:'Monaco di Baviera'},
+    warsaw:{de:'Warschau',fr:'Varsovie',it:'Varsavia'},prague:{de:'Prag',it:'Praga'},
+    minsk:{it:'Minsk'},tbilisi:{de:'Tiflis',fr:'Tbilissi'},yerevan:{de:'Jerewan',fr:'Erevan',it:'Erevan'},
+    istanbul:{it:'Istanbul'},paris:{it:'Parigi'},london:{it:'Londra',fr:'Londres'},rome:{de:'Rom',it:'Roma'}
+  };
+  const countryCodes={'Россия':'RU','Германия':'DE','Польша':'PL','Чехия':'CZ','Финляндия':'FI','Беларусь':'BY','Казахстан':'KZ','Грузия':'GE','Армения':'AM','Турция':'TR','Франция':'FR','Великобритания':'GB','Италия':'IT'};
+  function cityLabel(city,l=lang()){
+    if(!city)return (LANG[l]||LANG.ru).weather;
+    if(l==='ru')return cityOnly(city.name);
+    const alias=(city.aliases||[]).find(x=>typeof x==='string'&&/[a-z]/i.test(x)&&!/\p{Script=Cyrillic}/u.test(x));
+    return cityNames[city.id]?.[l]||alias||cityOnly(city.name);
+  }
+  function countryLabel(city,l=lang()){
+    if(!city?.country||l==='ru')return city?.country||'';
+    const code=countryCodes[city.country];
+    return code?new Intl.DisplayNames([locales[l]],{type:'region'}).of(code):city.country;
+  }
+  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+  const weatherExtra={ru:{wind:'км/ч',asOf:'данные на'},en:{wind:'km/h',asOf:'as of'},fr:{wind:'km/h',asOf:'données du'},de:{wind:'km/h',asOf:'Stand'},it:{wind:'km/h',asOf:'dati del'}};
 
   const style=document.createElement('style');
   style.textContent=`
@@ -40,8 +69,8 @@
   `;
   document.head.appendChild(style);
 
-  const calendarDateLabel=()=>new Intl.DateTimeFormat(lang()==='ru'?'ru-RU':lang(),{day:'numeric',month:'long'}).format(new Date());
-  const group=document.createElement('div');group.id='headerUtilityGroup';group.className='header-utility-group';
+  const calendarDateLabel=(date=new Date())=>new Intl.DateTimeFormat(locale(),{day:'numeric',month:'long'}).format(date);
+  const group=document.createElement('div');group.id='headerUtilityGroup';group.className='header-utility-group';group.setAttribute('data-i18n-user-content','');
   group.innerHTML=`<button id="headerWeatherBtn" type="button" class="header-util-btn"><span class="hu-icon">🌤️</span><span class="hu-main">—°</span><span class="hu-sub">${tr().weather}</span></button><button id="headerCalendarBtn" type="button" class="header-util-btn header-calendar-btn" title="${tr().calendar}" aria-label="${tr().calendar}"><span class="hu-icon">📅</span><span class="hu-main">${calendarDateLabel()}</span></button><button id="headerCurrencyBtn" type="button" class="header-util-btn"><span class="hu-icon">💱</span><span class="hu-main">— ₽</span><span class="hu-sub">USD</span></button>`;
   headerButtons.insertBefore(group,settingsWrap);
   const weatherBtn=group.querySelector('#headerWeatherBtn'),calendarBtn=group.querySelector('#headerCalendarBtn'),currencyBtn=group.querySelector('#headerCurrencyBtn');
@@ -80,7 +109,7 @@
   const WEATHER_LAST_CITY_KEY='diagnostika-weather-last-city';
   const WEATHER_REFRESH_MS=5*60*1000;
   const WEATHER_STALE_MS=25*60*1000;
-  let weatherFeed=null,weatherData=null,weatherLabel='',weatherError='',weatherFromCache=false,weatherUpdatedAt='',weatherRefreshActive=false;
+  let weatherFeed=null,weatherData=null,weatherCity=null,weatherLabel='',weatherError='',weatherFromCache=false,weatherUpdatedAt='',weatherRefreshActive=false;
 
   function normalizeWeatherEntry(entry){
     if(!entry||typeof entry!=='object')throw Error('weather-entry');
@@ -183,19 +212,22 @@
     const value=String(entry?.current?.time||'').trim();
     const m=value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
     if(!m)return '';
-    return `${m[3]}.${m[2]}.${m[1]}, ${m[4]}:${m[5]}`;
+    const date=new Date(Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5]));
+    return new Intl.DateTimeFormat(locale(),{dateStyle:'short',timeStyle:'short',timeZone:'UTC'}).format(date);
   }
 
   function applyWeatherEntry(entry,{cached=weatherFromCache}={}){
     entry=normalizeWeatherEntry(entry);
     weatherData={current:entry.current,daily:entry.daily};
-    weatherLabel=cityOnly(entry.name);
+    weatherCity=entry;
+    weatherLabel=cityLabel(entry);
     weatherError='';
     weatherFromCache=Boolean(cached);
     const current=entry.current||{};
     weatherBtn.querySelector('.hu-icon').textContent=weatherIcon(Number(current.weather_code),current.is_day!==0);
     weatherBtn.querySelector('.hu-main').textContent=signed(current.temperature_2m);
     weatherBtn.querySelector('.hu-sub').textContent=weatherLabel;
+    weatherBtn.setAttribute('aria-label',tr().weather+': '+weatherLabel);
     weatherBtn.title=weatherFromCache?`${tr().cached}: ${weatherLabel}`:weatherLabel;
     saveWeatherLocal(entry);
     return entry;
@@ -203,7 +235,7 @@
 
   function showWeatherUnavailable(label=''){
     weatherData=null;
-    weatherLabel=cityOnly(label||tr().weather);
+    weatherLabel=weatherCity?cityLabel(weatherCity):tr().weather;
     weatherBtn.querySelector('.hu-icon').textContent='⚠️';
     weatherBtn.querySelector('.hu-main').textContent='—°';
     weatherBtn.querySelector('.hu-sub').textContent=weatherLabel;
@@ -247,7 +279,7 @@
     if(!needle||!weatherFeed?.cities?.length)return [];
     return weatherFeed.cities
       .filter(city=>{
-        const values=[city.name,city.admin,city.country,...(Array.isArray(city.aliases)?city.aliases:[])];
+        const values=[city.name,city.admin,city.country,...Object.keys(locales).map(l=>cityLabel(city,l)),countryLabel(city),...(Array.isArray(city.aliases)?city.aliases:[])];
         return values.some(value=>String(value||'').toLowerCase().includes(needle));
       })
       .slice(0,12);
@@ -287,18 +319,17 @@
 
     const current=weatherData.current||{},daily=weatherData.daily||{};
     const rows=(daily.time||[]).map((date,i)=>{
-      const locale=lang()==='ru'?'ru-RU':lang();
-      const day=new Intl.DateTimeFormat(locale,{weekday:'short',day:'numeric',month:'short'}).format(new Date(date+'T12:00:00'));
+      const day=new Intl.DateTimeFormat(locale(),{weekday:'short',day:'numeric',month:'short'}).format(new Date(date+'T12:00:00'));
       const rain=Math.round(Number(daily.precipitation_probability_max?.[i]||0));
       const wind=Math.round(Number(daily.wind_speed_10m_max?.[i]||0));
-      return `<div class="weather-day"><strong>${day}</strong><span>${weatherIcon(Number(daily.weather_code?.[i]))}</span><span class="desc">💧 ${rain}% · 💨 ${wind} км/ч</span><strong>${signed(daily.temperature_2m_max?.[i])} / ${signed(daily.temperature_2m_min?.[i])}</strong></div>`;
+      return `<div class="weather-day"><strong>${day}</strong><span>${weatherIcon(Number(daily.weather_code?.[i]))}</span><span class="desc">💧 ${rain}% · 💨 ${wind} ${weatherExtra[lang()].wind}</span><strong>${signed(daily.temperature_2m_max?.[i])} / ${signed(daily.temperature_2m_min?.[i])}</strong></div>`;
     }).join('');
 
     const selected=savedCity();
-    const currentCity=findWeatherCity(weatherFeed,selected)||lastWeatherCity(weatherFeed);
+    const currentCity=weatherCity||findWeatherCity(weatherFeed,selected)||lastWeatherCity(weatherFeed);
     const observation=observationText(currentCity);
     const sourceLabel=weatherFromCache?t.cached:t.sourceWeather;
-    openPanel(`<div class="utility-head"><div><h2>${t.forecast}</h2><div class="utility-location-title">📍 ${weatherLabel}</div></div><button class="utility-close">×</button></div><div class="weather-current-card"><div class="weather-current-icon">${weatherIcon(Number(current.weather_code),current.is_day!==0)}</div><div class="weather-current-temp">${signed(current.temperature_2m)}</div><div class="weather-current-meta">${sourceLabel}<br><strong>${signed(current.apparent_temperature)}</strong></div></div><div class="weather-days">${rows}</div><div class="weather-settings"><div class="weather-settings-title">⚙ ${t.weatherSettings}</div><div class="weather-setting-row"><label>${t.locationMode}<select id="weatherModeSelect"><option value="geo" ${weatherMode()==='geo'?'selected':''}>${t.myLocation}</option><option value="city" ${weatherMode()==='city'?'selected':''}>${t.chosenCity}</option></select></label><label>${t.city}<div class="weather-city-row"><input id="weatherCityInput" value="${String(selected?.name||weatherLabel||'').replace(/"/g,'&quot;')}" autocomplete="off"><button id="weatherCityFind" type="button" class="tk-btn">${t.findCity}</button></div></label></div><div id="weatherCityResults" class="weather-city-results"></div></div><div class="utility-source">${sourceLabel}${observation?' · данные на '+observation:''}</div>`,'weather');
+    openPanel(`<div class="utility-head"><div><h2>${t.forecast}</h2><div class="utility-location-title">📍 ${esc(weatherLabel)}</div></div><button class="utility-close">×</button></div><div class="weather-current-card"><div class="weather-current-icon">${weatherIcon(Number(current.weather_code),current.is_day!==0)}</div><div class="weather-current-temp">${signed(current.temperature_2m)}</div><div class="weather-current-meta">${sourceLabel}<br><strong>${signed(current.apparent_temperature)}</strong></div></div><div class="weather-days">${rows}</div><div class="weather-settings"><div class="weather-settings-title">⚙ ${t.weatherSettings}</div><div class="weather-setting-row"><label>${t.locationMode}<select id="weatherModeSelect"><option value="geo" ${weatherMode()==='geo'?'selected':''}>${t.myLocation}</option><option value="city" ${weatherMode()==='city'?'selected':''}>${t.chosenCity}</option></select></label><label>${t.city}<div class="weather-city-row"><input id="weatherCityInput" value="${esc(weatherCity?cityLabel(weatherCity):selected?cityLabel(findWeatherCity(weatherFeed,selected)||selected):weatherLabel)}" autocomplete="off"><button id="weatherCityFind" type="button" class="tk-btn">${t.findCity}</button></div></label></div><div id="weatherCityResults" class="weather-city-results"></div></div><div class="utility-source">${sourceLabel}${observation?' · '+weatherExtra[lang()].asOf+' '+observation:''}</div>`,'weather');
 
     const modeSelect=overlay.querySelector('#weatherModeSelect');
     const input=overlay.querySelector('#weatherCityInput');
@@ -314,7 +345,7 @@
     const runSearch=()=>{
       const found=searchCities(input?.value);
       if(!found.length){results.textContent=t.cityNotFound;return;}
-      results.innerHTML=found.map((city,i)=>`<div class="weather-city-option" data-i="${i}"><strong>${city.name}</strong>${city.admin?', '+city.admin:''}${city.country?', '+city.country:''}</div>`).join('');
+      results.innerHTML=found.map((city,i)=>`<div class="weather-city-option" data-i="${i}"><strong>${esc(cityLabel(city))}</strong>${lang()==='ru'&&city.admin?', '+esc(city.admin):''}${city.country?', '+esc(countryLabel(city)):''}</div>`).join('');
       results.querySelectorAll('.weather-city-option').forEach(el=>el.onclick=()=>{
         const city=found[Number(el.dataset.i)];
         const cityObj={id:city.id,name:city.name,latitude:city.latitude,longitude:city.longitude,timezone:city.timezone||''};
@@ -342,7 +373,7 @@
   const baseCode=()=>baseCurrency;
   const unitPer=code=>code===baseCode()?1:rates?.[code]?.rubPerUnit;
   const currencySymbol=currency=>({RUB:'₽',GEL:'₾',KZT:'₸',USD:'$',EUR:'€',GBP:'£',JPY:'¥',CNY:'¥',INR:'₹',TRY:'₺',UAH:'₴',KRW:'₩'}[currency]||currency);
-  const fmt2=n=>Number(n).toLocaleString(lang()==='ru'?'ru-RU':lang(),{minimumFractionDigits:2,maximumFractionDigits:2});
+  const fmt2=n=>Number(n).toLocaleString(locale(),{minimumFractionDigits:2,maximumFractionDigits:2});
   const rateStatusLabel=state=>({
     ru:{sync:'Обновление курса…',ready:'Курс загружен',error:'Ошибка загрузки курса'},
     en:{sync:'Updating exchange rate…',ready:'Exchange rate ready',error:'Exchange rate unavailable'},
@@ -520,14 +551,33 @@
   });
 
   function currencySourceLabel(){const uiText=s=>window.DiagnostikaI18n?.translate(s)||s;return [uiText(rateSource),rateDate?uiText('Дата курса:')+' '+rateDate:'',rateError?uiText('Сохранённые данные'):''].filter(Boolean).join(' · ');}
+  let lastLanguage='';
   function refreshLanguage(){
-    const source=overlay.querySelector('.utility-source');if(source&&overlay.dataset.theme==='currency')source.textContent=currencySourceLabel();
-    weatherBtn.querySelector('.hu-sub').textContent=weatherLabel||tr().weather;
-    calendarBtn.querySelector('.hu-main').textContent=calendarDateLabel();
+    const nextLanguage=lang(),changed=nextLanguage!==lastLanguage;
+    lastLanguage=nextLanguage;
+    const date=calendarDateLabel(),dateNode=calendarBtn.querySelector('.hu-main');
+    if(dateNode.textContent!==date)dateNode.textContent=date;
     calendarBtn.title=tr().calendar;
     calendarBtn.setAttribute('aria-label',tr().calendar);
+    if(!changed)return;
+    weatherLabel=weatherCity?cityLabel(weatherCity):tr().weather;
+    weatherBtn.querySelector('.hu-sub').textContent=weatherLabel;
+    weatherBtn.title=weatherData?(weatherFromCache?tr().cached+': '+weatherLabel:weatherLabel):tr().weatherUnavailable;
+    weatherBtn.setAttribute('aria-label',tr().weather+': '+weatherLabel);
+    paintRate();
+    if(!overlay.hidden&&overlay.dataset.theme==='weather'&&weatherData)showWeather();
+    else if(!overlay.hidden&&overlay.dataset.theme==='currency'){
+      // Re-render localized labels without changing the selected conversion.
+      const saved=['#utilCurFrom','#utilCurTo','#utilCurAmount'].map(k=>overlay.querySelector(k)?.value);
+      showConverter();
+      ['#utilCurFrom','#utilCurTo','#utilCurAmount'].forEach((k,i)=>{const el=overlay.querySelector(k);if(el&&saved[i]!=null){el.value=saved[i];el.dispatchEvent(new Event(i===2?'input':'change'));}});
+    }
   }
-  const oldSet=window.DiagnostikaI18n?.setLanguage;if(oldSet){window.DiagnostikaI18n.setLanguage=function(l){const r=oldSet.call(this,l);setTimeout(()=>{refreshLanguage();refreshWeather({rerender:true});},0);return r;};}
+  window.addEventListener('diagnostika:language-changed',refreshLanguage);
+  // Server-driven language changes use persist:false and deliberately emit no event.
+  new MutationObserver(refreshLanguage).observe(document.documentElement,{attributes:true,attributeFilter:['lang']});
+  setInterval(refreshLanguage,30000);
+  window.addEventListener('focus',refreshLanguage);
   window.DiagnostikaWeather=Object.freeze({
     refresh:()=>refreshWeather({rerender:true}),
     state:()=>Object.freeze({
