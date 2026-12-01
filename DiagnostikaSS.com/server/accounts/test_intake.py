@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 if asset in ("f","intake"):
                     assert "img-src 'self'" in r.headers["Content-Security-Policy"]
                     page=r.read().decode()
-                    assert 'id="mascotImage"' in page and 'id="stepHint"' in page
+                    assert 'mascot' not in page and 'id="formTitle"' in page and 'id="questionSteps"' in page
                 elif asset.endswith(".webp"):assert r.read(4)==b"RIFF"
         call("link",{},expected=401)
         link=call("link",{},"one")["url"]
@@ -91,5 +91,40 @@ with tempfile.TemporaryDirectory() as tmp:
             assert c.execute("SELECT email_requested FROM account_notifications WHERE id=?",("intake-"+ident2,)).fetchone()[0]==0
         g["send_next_intake"]()
         assert len(sent)==2 and sent[1][0]=="two@example.invalid"
-        print("PASS: intake ownership, CAPTCHA, consent, encrypted queue, deduplication, acknowledgement and email")
+        # Existing links continue to point to the default template.
+        first=call("forms",cookie="one")
+        second=call("forms",cookie="two")
+        assert first["owner"]==owner and second["owner"]==other
+        assert first["forms"][0]["id"]=="default" and first["forms"][0]["url"]==link
+        qid="q_"+"a"*32
+        definition={"title":"Повторная консультация","intro":"Как вы себя чувствуете?","invite":"Заполните новую анкету","questions":[{"id":qid,"label":"Что изменилось?","type":"textarea","step":2,"required":True,"options":[]}]}
+        new=call("forms",{"action":"create","definition":definition},"one")["form"]
+        assert new["url"]!=link and len(call("forms",cookie="one")["forms"])==2 and len(call("forms",cookie="two")["forms"])==1
+        newtoken=new["url"].split("#")[1]
+        info=call("public",{"token":newtoken,"action":"info"})["form"]
+        assert info["title"]==definition["title"] and len(info["questions"])==4
+        call("forms",{"action":"save","id":new["id"],"revision":1,"definition":definition},"two",404)
+        call("forms",{"action":"create","definition":{**definition,"questions":[{**definition["questions"][0],"id":"consent"}]}},"one",400)
+        call("forms",{"action":"create","definition":{**definition,"questions":[{**definition["questions"][0],"label":"Имя"}]}},"one",400)
+        custom={"token":newtoken,"submissionId":str(uuid.uuid4()),"consent":True,"consentVersion":"intake-v2","captcha":"test","revision":1,"values":{"firstName":"Новый","contactMethod":"Telegram","contact":"@synthetic",qid:"Стало спокойнее"}}
+        call("public",{**custom,"values":{**custom["values"],qid:""}},expected=400)
+        call("public",{**custom,"values":{**custom["values"],"unknown":"bad"}},expected=400)
+        call("public",custom)
+        queued=call("inbox",cookie="one")["submissions"][0]
+        assert queued["formTitle"]==definition["title"] and queued["answers"]["Что изменилось?"]=="Стало спокойнее"
+        assert not any(x["externalId"]==custom["submissionId"] for x in call("inbox",cookie="two")["submissions"])
+        changed={**definition,"title":"Новое название","questions":[{**definition["questions"][0],"label":"Как изменилось состояние?"}]}
+        saved=call("forms",{"action":"save","id":new["id"],"revision":1,"definition":changed},"one")["form"]
+        assert saved["revision"]==2 and saved["url"]==new["url"]
+        call("forms",{"action":"save","id":new["id"],"revision":1,"definition":definition},"one",409)
+        call("public",{**custom,"submissionId":str(uuid.uuid4())},expected=409)
+        assert call("inbox",cookie="one")["submissions"][0]["answers"]==queued["answers"]
+        g["send_next_intake"]()
+        assert len(sent)==3 and sent[2][0]=="one@example.invalid" and "Повторная консультация" in sent[2][3]
+        assert "Что изменилось?" in sent[2][3] and "С чем вам хотелось бы разобраться?" not in sent[2][3]
+        call("forms",{"action":"archive","id":new["id"],"revision":2},"two",404)
+        call("forms",{"action":"archive","id":new["id"],"revision":2},"one")
+        call("public",{"token":newtoken,"action":"info"},expected=404)
+        assert len(call("forms",cookie="one")["forms"])==1 and call("inbox",cookie="one")["submissions"][0]["externalId"]==custom["submissionId"]
+        print("PASS: intake ownership, editable templates, versioning, independent links, immutable answers, email and archive")
     finally:server.shutdown();server.server_close()
