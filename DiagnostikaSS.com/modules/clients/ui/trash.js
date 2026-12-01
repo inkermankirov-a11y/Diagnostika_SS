@@ -59,7 +59,7 @@
 
       const info=document.createElement('div');
       info.innerHTML='<div class="trash-name"></div><div class="trash-meta"></div>';
-      info.querySelector('.trash-name').textContent=c.name||'Без имени';
+      info.querySelector('.trash-name').textContent=(window.DiagnostikaClientNames?.display(c)??(c.name||'Без имени'));
       info.querySelector('.trash-meta').textContent=`${c.city||'Город не указан'} · ${formatDeletedAt(c.deletedAt)}`;
 
       const actions=document.createElement('div');
