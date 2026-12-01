@@ -910,7 +910,7 @@ def intake_definition(value):
     for q in questions:
         if not isinstance(q,dict):raise Error(400,"Некорректный вопрос")
         ident,label,typ,step=q.get("id"),q.get("label"),q.get("type"),q.get("step")
-        if not isinstance(ident,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}",ident) or ident in used:raise Error(400,"Повторяющийся или неверный идентификатор вопроса")
+        if not isinstance(ident,str) or not (ident in ("lastName","age","city","request","duration","impact","previous","outcome","preferences","additional") or re.fullmatch(r"q_[a-f0-9]{32}",ident)) or ident in used:raise Error(400,"Повторяющийся или неверный идентификатор вопроса")
         if not isinstance(label,str) or not label.strip() or len(label)>300 or label.strip().casefold() in labels:raise Error(400,"Вопросы должны иметь разные непустые названия")
         if typ not in ("text","textarea","number","select","multi","scale") or type(step) is not int or step not in range(4) or type(q.get("required")) is not bool:raise Error(400,"Некорректные параметры вопроса")
         if ident in ("lastName","city","age") and (step!=0 or typ!=("number" if ident=="age" else "text")):raise Error(400,"Поля профиля должны оставаться контактными")
@@ -1003,7 +1003,7 @@ def intake_email(payload):
     plain=["Новая анкета: "+form_title,"Анкета клиента принята ZABVENYE. Оригинал сохранён для автоматического импорта в рабочее пространство."]
     parts=[]
     seen=set()
-    for title,fields in payload.get("mailSections",INTAKE_MAIL_SECTIONS):
+    for title,fields in (payload.get("mailSections",INTAKE_MAIL_SECTIONS) if isinstance(payload,dict) else INTAKE_MAIL_SECTIONS):
         plain.append(title)
         rows=[]
         for key,label in fields:
@@ -1143,6 +1143,7 @@ class Handler(BaseHTTPRequestHandler):
                 queue_notification(c,u["id"],"intake",now,ident="intake-"+ident,title="Новая анкета клиента",body="Получена новая анкета. Откройте рабочее пространство ZABVENYE для просмотра ответов.",email=False)
             return self.reply(200,{"ok":True})
         with db() as c:
+            if path in ("/account/api/intake-forms","/account/api/intake-link"):c.execute("BEGIN IMMEDIATE")
             u=self.user(c)
             if u["onboarding_required"] or not json.loads(u["limits"]).get("forms"):raise Error(403,"Анкеты недоступны")
             if path=="/account/api/intake-link" and self.command=="POST":
@@ -1161,7 +1162,7 @@ class Handler(BaseHTTPRequestHandler):
                 c.commit()
                 return self.reply(200,{"forms":result,"email":u["email"],"owner":ids(c,u["id"]).get("specialist")})
             if path=="/account/api/intake-forms" and self.command=="POST":
-                b=self.body(160000)
+                b=self.body(500000)
                 action=b.get("action")
                 if action=="create":
                     if c.execute("SELECT count(*) FROM intake_forms WHERE user_id=? AND active=1",(u["id"],)).fetchone()[0]>=30:raise Error(400,"Можно создать до 30 активных анкет")
