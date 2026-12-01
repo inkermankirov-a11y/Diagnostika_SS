@@ -77,7 +77,7 @@
       const lastWithFormat=latestSessionWithFormat(c);
 
       const num=document.createElement('td');num.className='db-col-num';num.textContent=String(index+1);
-      const name=document.createElement('td');name.className='db-client-name';name.textContent=c.name||'Без имени';
+      const name=document.createElement('td');name.className='db-client-name';name.textContent=(window.DiagnostikaClientNames?.display(c)??(c.name||'Без имени'));
       const city=document.createElement('td');city.className='db-col-city';city.textContent=c.city||'—';
       const lastCell=document.createElement('td');lastCell.className='db-col-last';lastCell.textContent=last?formatDate(last.date||last.createdAt||last.savedAt):'—';
       const formatCell=document.createElement('td');formatCell.className='db-col-format';
