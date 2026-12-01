@@ -1123,6 +1123,7 @@
 
   function renderHero(){
     const c=currentClient();
+    heroTitle.toggleAttribute('data-i18n-user-content',!!c);
     mainInner.classList.toggle('has-client',!!c);
     const meaningful=c&&!(window.DiagnostikaClientNames?.isDefault(c)??placeholderName(c.name));
     heroActions.innerHTML='';
