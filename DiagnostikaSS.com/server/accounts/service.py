@@ -937,7 +937,9 @@ def intake_definition(value):
         else:opts=[]
         used.add(ident);labels.add(label.strip().casefold())
         result["questions"].append({"id":ident,"label":label.strip(),"type":typ,"step":step,"required":q["required"],"options":opts,"hidden":q.get("hidden",False)})
-    if full:result["questionSchema"]=2
+    if full:
+        if not any(not q["hidden"] for q in result["questions"]):raise Error(400,"Оставьте хотя бы один видимый вопрос")
+        result["questionSchema"]=2
     return result
 def intake_questions(definition):
     return [q for q in intake_all_questions(definition) if not q["hidden"]]
