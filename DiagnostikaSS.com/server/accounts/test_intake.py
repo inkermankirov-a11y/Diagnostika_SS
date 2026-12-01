@@ -9,7 +9,8 @@ with tempfile.TemporaryDirectory() as tmp:
     with db() as c:
         u=m["create_user"](c,"one@example.invalid","test-password-1234","specialist")
         v=m["create_user"](c,"two@example.invalid","test-password-1234","specialist")
-        for uid,t in ((u,"one"),(v,"two")):
+        admin=m["create_user"](c,"admin@example.invalid","test-password-1234","admin")
+        for uid,t in ((u,"one"),(v,"two"),(admin,"admin")):
             c.execute("UPDATE users SET onboarding_required=0,first_name='Test',last_name='Specialist',access_plan='permanent' WHERE id=?",(uid,))
             c.execute("INSERT INTO sessions VALUES(?,?,?)",(m["digest"](t),uid,int(time.time())+3600))
         owner=m["ids"](c,u)["specialist"]
@@ -45,8 +46,17 @@ with tempfile.TemporaryDirectory() as tmp:
         assert call("public",{"token":legacy,"action":"info"})["name"]=="Test Specialist"
         call("public",{"token":"x"*16,"action":"info"},expected=404)
         assert call("public",{"token":token,"action":"info"})["name"]=="Test Specialist"
+        # Only a valid administrator session can skip client validation in preview.
+        preview_info={"token":token,"action":"info","preview":True}
+        assert call("public",preview_info)["adminPreview"] is False
+        assert call("public",preview_info,"one")["adminPreview"] is False
+        assert call("public",preview_info,"two")["adminPreview"] is False
+        assert call("public",preview_info,"admin")["adminPreview"] is True
+        assert call("public",{"token":token,"action":"info"},"admin")["adminPreview"] is False
         ident=str(uuid.uuid4())
         body={"token":token,"submissionId":ident,"consent":True,"consentVersion":"intake-v2","captcha":"test","firstName":"Synthetic","lastName":"Client","contactMethod":"Telegram","contact":"@synthetic","request":"SYNTHETIC_SECRET_MARKER"}
+        call("public",{**body,"preview":True,"captcha":"bad"},"admin",400)
+        call("public",{**body,"preview":True,"firstName":""},"admin",400)
         call("public",{**body,"captcha":"bad"},expected=400)
         call("public",{**body,"consent":False},expected=400)
         call("public",{**body,"consentVersion":"intake-v1"},expected=400)
