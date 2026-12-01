@@ -29,7 +29,8 @@
     if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(id))throw Error('Получена анкета с неверным идентификатором.');
     if(existing(api,id))return true;
     const p=sub.profile||{},q={id,externalId:id,source:'zabvenye',formTitle:sub.formTitle||'',formId:sub.formId||'',formRevision:sub.formRevision||null,receivedAt:sub.receivedAt,profile:p,answers:sub.answers||{},consent:sub.consent||null,raw:null,isPrimary:true,editedAt:null};
-    const c={id,name:p.name||'Новый клиент',age:p.age||'',city:p.city||'',phone:p.phone||'',vk:p.vk||'',telegram:p.telegram||'',max:p.max||'',preferredContact:p.contactMethod||'',questionnaires:[q],lastQuestionnaireAt:q.receivedAt,lastQuestionnaireSource:'zabvenye'};
+    const nameIsDefault=window.DiagnostikaClientNames?.isDefault(p)??(!p.name||p.nameIsDefault===true||(p.nameIsDefault!==false&&p.name==='Новый клиент'));
+    const c={id,name:nameIsDefault?(window.DiagnostikaClientNames?.defaultName()||'Новый клиент'):p.name,nameIsDefault,age:p.age||'',city:p.city||'',phone:p.phone||'',vk:p.vk||'',telegram:p.telegram||'',max:p.max||'',preferredContact:p.contactMethod||'',questionnaires:[q],lastQuestionnaireAt:q.receivedAt,lastQuestionnaireSource:'zabvenye'};
     return Boolean(api.create(c,{source:'native-intake-import',select:false,render:true}));
   }
   async function collect(manual=false){
