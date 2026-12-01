@@ -254,7 +254,8 @@
   function freshClient(data = {}) {
     const base = {
       id: crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(16).slice(2),
-      name: 'Новый клиент',
+      name: (window.DiagnostikaClientNames?.defaultName()||'Новый клиент'),
+      nameIsDefault: true,
       city: '',
       age: '',
       ageAuto: false,
@@ -273,7 +274,8 @@
     const incoming = clone(data) || {};
     const created = { ...base, ...incoming };
     if (!created.id) created.id = base.id;
-    if (!created.name) created.name = 'Новый клиент';
+    created.nameIsDefault = incoming.nameIsDefault === true || !String(incoming.name || '').trim();
+    if (created.nameIsDefault) created.name = (window.DiagnostikaClientNames?.defaultName()||'Новый клиент');
     if (!Array.isArray(created.sessions)) created.sessions = [];
     if (!Array.isArray(created.requests)) created.requests = [];
     return created;
@@ -344,6 +346,10 @@
 
     const patch = clone(changes) || {};
     delete patch.id;
+    if (Object.prototype.hasOwnProperty.call(patch, 'name')) {
+      patch.nameIsDefault = patch.nameIsDefault === true || !String(patch.name || '').trim();
+      if (patch.nameIsDefault) patch.name = (window.DiagnostikaClientNames?.defaultName()||'Новый клиент');
+    } else delete patch.nameIsDefault;
     // A failed synchronous browser write must not leave partially edited data
     // inside the active client object. Preserve its identity for UI references.
     const previous = Object.create(null);

@@ -33,7 +33,7 @@
   const DOMAINS=Object.freeze([
     {
       id:'clients',
-      service:['modules/clients/client-service.js?v=20261121-quota41-trial-1-free-month-1','data-clients-service'],
+      service:['modules/clients/client-service.js?v=20261121-quota41-trial-1-free-month-1-client-name-1','data-clients-service'],
       module:['modules/clients/index.js?v=20260918-clients2b2','data-clients-module'],
       api:['client-api.js?v=20261005-archive-1&api=13d&pin=18a&cleanup=23b','data-client-api'],
       ready:()=>window.DiagnostikaClients?.moduleAware===true
@@ -140,7 +140,7 @@
       document.head.appendChild(css);
     }
     for(const [href,marker] of [
-      ['home-dashboard.js?v=20261121-mobile-1-calendar-appointments-1','data-home-dashboard-preload'],
+      ['home-dashboard.js?v=20261121-mobile-1-calendar-appointments-1-client-name-1','data-home-dashboard-preload'],
       ['home-dashboard-sessions.js?v=20261129-structured-results','data-home-dashboard-sessions-preload']
     ]){
       if(document.querySelector(`link[${marker}]`))continue;
@@ -186,7 +186,7 @@
     }
     if(!document.querySelector('script[data-home-dashboard]')){
       const s=document.createElement('script');
-      s.src='home-dashboard.js?v=20261121-mobile-1-calendar-appointments-1';
+      s.src='home-dashboard.js?v=20261121-mobile-1-calendar-appointments-1-client-name-1';
       s.setAttribute('data-home-dashboard','1');
       s.onload=()=>{
         loadHomeWorkspace();

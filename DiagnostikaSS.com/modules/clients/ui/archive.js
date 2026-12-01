@@ -68,8 +68,8 @@
       row.className='archive-row';
 
       const info=document.createElement('div');
-      info.innerHTML='<div class="archive-name"></div><div class="archive-meta"></div>';
-      info.querySelector('.archive-name').textContent=c.name||'Без имени';
+      info.innerHTML='<div class="archive-name" data-i18n-user-content></div><div class="archive-meta"></div>';
+      info.querySelector('.archive-name').textContent=(window.DiagnostikaClientNames?.display(c)??(c.name||'Без имени'));
       info.querySelector('.archive-meta').textContent=`${c.city||'Город не указан'} · ${formatArchivedAt(c.archivedAt)}`;
 
       const actions=document.createElement('div');
@@ -117,5 +117,6 @@
     return true;
   }
 
+  window.addEventListener('diagnostika:language-changed',()=>{if(dlg.open)renderArchive();});
   installButton();
 })();

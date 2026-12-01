@@ -962,7 +962,7 @@ def intake_form_view(c,row):
     token=row["token"] or intake_default_alias(c,row["user_id"])
     definition=json.loads(row["definition"])
     return {"id":row["id"],"revision":row["revision"],"url":ORIGIN+"/account/f#"+token,**definition,"questionSchema":2,"questions":intake_all_questions(definition)}
-def intake_validate_answers(definition,values):
+def intake_validate_answers(definition,values,language='ru'):
     if not isinstance(values,dict):raise Error(400,"Некорректные ответы")
     questions=intake_questions(definition)
     if set(values)-{q["id"] for q in questions}:raise Error(400,"Анкета обновилась. Обновите страницу.")
@@ -988,7 +988,9 @@ def intake_validate_answers(definition,values):
             if q["required"] and not v:raise Error(400,"Заполните обязательные поля")
             a[ident]=v;answers[label]=v;labels.append([label,label])
         if labels:sections.append([heading,labels])
-    p={"name":(a.get("firstName","")+" "+a.get("lastName","")).strip() or "Новый клиент","age":a.get("age",""),"city":a.get("city",""),"contactMethod":a.get("contactMethod","")}
+    real_name=(a.get("firstName","")+" "+a.get("lastName","")).strip()
+    default_names={"ru":"Новый клиент","en":"New client","fr":"Nouveau client","de":"Neuer Klient","it":"Nuovo cliente"}
+    p={"name":real_name or default_names.get(language,default_names["ru"]),"nameIsDefault":not bool(real_name),"age":a.get("age",""),"city":a.get("city",""),"contactMethod":a.get("contactMethod","")}
     contact_key={"MAX":"max","VK":"vk","Telegram":"telegram","Телефон":"phone"}.get(p["contactMethod"])
     if contact_key and a.get("contact"):p[contact_key]=a["contact"]
     return p,answers,sections
@@ -1149,7 +1151,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif row["id"]=="default" and row["revision"]==1:
                     values={q["id"]:b.get(q["id"],[] if q["type"]=="multi" else "") for q in intake_questions(definition)}
                 else:raise Error(409,"Анкета обновилась. Обновите страницу.")
-                p,answers,sections=intake_validate_answers(definition,values)
+                p,answers,sections=intake_validate_answers(definition,values,u['ui_language'])
                 ident=b.get("submissionId","")
                 if not isinstance(ident,str) or not re.fullmatch(r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}",ident):raise Error(400,"Некорректный идентификатор")
                 existing=c.execute("SELECT user_id FROM intake_receipts WHERE id=?",(ident,)).fetchone()

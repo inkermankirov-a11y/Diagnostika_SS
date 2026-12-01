@@ -747,7 +747,7 @@
 
   function fillFrom(c){
     c=c||{};
-    q('ccName').value = c.name && c.name!=='Новый клиент' ? c.name : '';
+    q('ccName').value = (window.DiagnostikaClientNames?.isDefault(c)??(!c.name||c.name==='Новый клиент')) ? '' : c.name;
     q('ccPhone').value = c.phone || '';
     q('ccEmail').value = c.email || '';
     q('ccGender').value = c.gender || '';
@@ -787,7 +787,8 @@
   function collectData(){
     const birth=q('ccBirth').value;
     return {
-      name:q('ccName').value.trim() || 'Новый клиент',
+      name:q('ccName').value.trim(),
+      nameIsDefault:!q('ccName').value.trim(),
       phone:q('ccPhone').value.trim(),
       email:q('ccEmail').value.trim(),
       gender:q('ccGender').value,
@@ -956,7 +957,7 @@
   function openNew(){
     clearSaveFailure();
     draftMode=true;
-    draft=typeof newClient==='function' ? newClient() : {id:(crypto.randomUUID?crypto.randomUUID():Date.now()+''),name:'Новый клиент',city:'',age:'',ageAuto:false,birth:'',birthTime:'',photoData:'',photoSourceData:'',photoCrop:{x:50,y:50,zoom:1},vk:'',telegram:'',max:'',sessions:[],requests:[]};
+    draft=typeof newClient==='function' ? newClient() : {id:(crypto.randomUUID?crypto.randomUUID():Date.now()+''),name:(window.DiagnostikaClientNames?.defaultName()||'Новый клиент'),nameIsDefault:true,city:'',age:'',ageAuto:false,birth:'',birthTime:'',photoData:'',photoSourceData:'',photoCrop:{x:50,y:50,zoom:1},vk:'',telegram:'',max:'',sessions:[],requests:[]};
     q('ccSaveBtn').textContent='Сохранить клиента';
     fillFrom(draft);
     dlg.showModal();

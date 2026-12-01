@@ -66,7 +66,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert call("inbox",cookie="two")["submissions"]==[]
         inbox=call("inbox",cookie="one")
         assert inbox["owner"]==owner and len(inbox["submissions"])==1
-        assert inbox["submissions"][0]["profile"]["name"]=="Synthetic Client"
+        assert inbox["submissions"][0]["profile"]["name"]=="Synthetic Client" and inbox["submissions"][0]["profile"]["nameIsDefault"] is False
         assert inbox["submissions"][0]["profile"]["telegram"]=="@synthetic"
         assert inbox["submissions"][0]["answers"]["С чем вам хотелось бы разобраться?"]=="SYNTHETIC_SECRET_MARKER"
         with db() as c:
@@ -161,7 +161,7 @@ with tempfile.TemporaryDirectory() as tmp:
         call("public",{**masked,"values":{**masked["values"],"firstName":"injected"}},expected=400)
         call("public",masked)
         masked_row=next(x for x in call("inbox",cookie="two")["submissions"] if x["externalId"]==masked["submissionId"])
-        assert masked_row["profile"]["name"]=="Новый клиент"
+        assert masked_row["profile"]["name"]=="Новый клиент" and masked_row["profile"]["nameIsDefault"] is True
         assert masked_row["profile"]["city"]=="Тестовый город" and masked_row["profile"]["contactMethod"]==""
         assert masked_row["answers"]["Ваш город"]=="Тестовый город"
         for label in ("Имя","Фамилия","Как удобнее связаться?","Контакт для связи","С чем вам хотелось бы разобраться?"):

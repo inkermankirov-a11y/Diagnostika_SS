@@ -2,6 +2,10 @@ name: Header localization audit
 on:
   pull_request:
     paths:
+      - 'DiagnostikaSS.com/client-names.js'
+      - 'DiagnostikaSS.com/modules/clients/client-service.js'
+      - 'DiagnostikaSS.com/native-intake.js'
+      - 'DiagnostikaSS.com/tests/client-name-localization.test.cjs'
       - 'DiagnostikaSS.com/header-utilities.js'
       - 'DiagnostikaSS.com/i18n.js'
       - 'DiagnostikaSS.com/weather-locations.json'
@@ -17,4 +21,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: node --check DiagnostikaSS.com/header-utilities.js
-      - run: node --test DiagnostikaSS.com/tests/header-localization.test.cjs
+      - run: node --test DiagnostikaSS.com/tests/header-localization.test.cjs DiagnostikaSS.com/tests/client-name-localization.test.cjs

@@ -58,8 +58,8 @@
       row.className='trash-row';
 
       const info=document.createElement('div');
-      info.innerHTML='<div class="trash-name"></div><div class="trash-meta"></div>';
-      info.querySelector('.trash-name').textContent=c.name||'Без имени';
+      info.innerHTML='<div class="trash-name" data-i18n-user-content></div><div class="trash-meta"></div>';
+      info.querySelector('.trash-name').textContent=(window.DiagnostikaClientNames?.display(c)??(c.name||'Без имени'));
       info.querySelector('.trash-meta').textContent=`${c.city||'Город не указан'} · ${formatDeletedAt(c.deletedAt)}`;
 
       const actions=document.createElement('div');
@@ -118,5 +118,6 @@
 
   // #clientDialog is part of the static page shell and exists before this script runs.
   // No global document MutationObserver is needed.
+  window.addEventListener('diagnostika:language-changed',()=>{if(dlg.open)renderTrash();});
   installButton();
 })();
