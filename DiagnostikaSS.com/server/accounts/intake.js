@@ -1,11 +1,11 @@
 (()=>{'use strict';
 const $=s=>document.querySelector(s),form=$('#intake'),back=$('#back'),next=$('#next'),status=$('#status');
 const preview=new URLSearchParams(location.search).get('preview')==='1',token=location.hash.slice(1),submissionId=crypto.randomUUID();
-let definition,steps=[],current=0,widget=null,captchaToken='',sitekey='',busy=false;
+let definition,steps=[],current=0,widget=null,captchaToken='',sitekey='',busy=false,adminPreview=false;
 const headings=['Контактные данные','Ваша ситуация','Ваши ожидания','Завершение'];
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n};
 const say=t=>{status.hidden=!t;status.textContent=t};
-async function api(b){const r=await fetch('/account/api/intake-public',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',body:JSON.stringify({token,...b})});const d=await r.json();if(!r.ok)throw Error(d.error||'Не удалось отправить анкету');return d}
+async function api(b){const r=await fetch('/account/api/intake-public',{method:'POST',headers:{'Content-Type':'application/json'},credentials:preview&&b.action==='info'?'same-origin':'omit',body:JSON.stringify({token,...b})});const d=await r.json();if(!r.ok)throw Error(d.error||'Не удалось отправить анкету');return d}
 function question(q){
  const labelText=q.label+(q.required?' *':'');
  if(q.type==='multi'||q.type==='scale'){
@@ -45,14 +45,14 @@ function valid(){
  return true;
 }
 back.onclick=()=>{if(!busy&&current>0){current--;show();window.scrollTo(0,0)}};
-next.onclick=async()=>{if(busy||!definition||!valid())return;if(current<steps.length-1){current++;show();window.scrollTo(0,0);return}if(preview){say('Предпросмотр завершён. Данные не отправлены.');return}if(!captchaToken){say('Подтвердите проверку безопасности.');return}
+next.onclick=async()=>{if(busy||!definition||(!adminPreview&&!valid()))return;if(current<steps.length-1){current++;show();window.scrollTo(0,0);return}if(preview){say('Предпросмотр завершён. Данные не отправлены.');return}if(!captchaToken){say('Подтвердите проверку безопасности.');return}
  busy=true;next.disabled=true;back.disabled=true;
  try{steps.forEach(s=>s.disabled=false);const fd=new FormData(form),values=Object.create(null);for(const q of definition.questions)values[q.id]=q.type==='multi'?fd.getAll(q.id):String(fd.get(q.id)||'');await api({revision:definition.revision,values,consent:fd.has('consent'),consentVersion:'intake-v2',captcha:captchaToken,submissionId});form.replaceChildren();const done=el('section',null,'intake-success');done.append(el('h2','Благодарю за ваши ответы!'),el('p','Ваша анкета успешно отправлена. Я ознакомлюсь с вашими ответами и свяжусь с вами в ближайшее время.'));form.append(done);window.scrollTo(0,0)}catch(e){steps.forEach((s,i)=>s.disabled=i!==current);say(e.message);captchaToken='';if(widget!==null)window.turnstile?.reset(widget);next.disabled=false;back.disabled=false}finally{busy=false}
 };
 form.addEventListener('submit',e=>{e.preventDefault();next.click()});
-api({action:'info'}).then(d=>{
+api({action:'info',preview}).then(d=>{
  if(!d.form||(!d.sitekey&&!preview))throw Error('Анкета временно недоступна.');
- definition=d.form;sitekey=d.sitekey;$('#previewNotice').hidden=!preview;$('#specialist').textContent=d.name;$('#specialistInitials').textContent=String(d.name||'').trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase();$('#specialistTitle').textContent=d.title||'';$('#specialistTitle').hidden=!d.title;$('#formTitle').textContent=definition.title;$('#formIntro').textContent=definition.intro;document.title=definition.title+' — ZABVENYE';build();$('#loading').hidden=true;form.hidden=false;
+ definition=d.form;sitekey=d.sitekey;adminPreview=preview&&d.adminPreview===true;$('#previewNotice').hidden=!preview;if(adminPreview)$('#previewNotice').textContent='Предпросмотр администратора · можно пропускать обязательные поля · ответы не отправляются';$('#specialist').textContent=d.name;$('#specialistInitials').textContent=String(d.name||'').trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase();$('#specialistTitle').textContent=d.title||'';$('#specialistTitle').hidden=!d.title;$('#formTitle').textContent=definition.title;$('#formIntro').textContent=definition.intro;document.title=definition.title+' — ZABVENYE';build();$('#loading').hidden=true;form.hidden=false;
  if(!preview){const script=el('script');script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';script.onload=()=>{if(current===steps.length-1)renderCaptcha()};script.onerror=()=>say('Не удалось загрузить проверку безопасности.');document.head.append(script)}
 }).catch(e=>$('#loading').textContent=e.message);
 })();
