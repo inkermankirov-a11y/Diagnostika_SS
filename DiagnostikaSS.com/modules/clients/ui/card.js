@@ -787,7 +787,7 @@
   function collectData(){
     const birth=q('ccBirth').value;
     return {
-      name:q('ccName').value.trim() || (window.DiagnostikaClientNames?.defaultName()||'Новый клиент'),
+      name:q('ccName').value.trim(),
       nameIsDefault:!q('ccName').value.trim(),
       phone:q('ccPhone').value.trim(),
       email:q('ccEmail').value.trim(),
