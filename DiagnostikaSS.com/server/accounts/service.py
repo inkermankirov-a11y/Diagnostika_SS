@@ -1115,7 +1115,14 @@ class Handler(BaseHTTPRequestHandler):
                 if b.get("action")=="info":
                     intake_cipher(c)
                     profile=workspace_payload(c,u).get("profile") or {}
-                    return self.reply(200,{"name":" ".join(filter(None,[u["first_name"],u["last_name"]])),"title":str(profile.get("title",""))[:120],"sitekey":SITE if SECRET else "","form":{**definition,"questions":intake_questions(definition),"revision":row["revision"]}})
+                    admin_preview=False
+                    if b.get("preview") is True:
+                        try:
+                            self.user(c,admin=True,touch=False)
+                            admin_preview=True
+                        except Error:
+                            pass
+                    return self.reply(200,{"adminPreview":admin_preview,"name":" ".join(filter(None,[u["first_name"],u["last_name"]])),"title":str(profile.get("title",""))[:120],"sitekey":SITE if SECRET else "","form":{**definition,"questions":intake_questions(definition),"revision":row["revision"]}})
                 if not allowed("intake-submit:"+u["id"],12,3600):raise Error(429,"Попробуйте позже")
                 if b.get("consent") is not True:raise Error(400,"Необходимо согласие на обработку данных")
                 if b.get("consentVersion")!="intake-v2":raise Error(400,"Анкета обновилась. Обновите страницу и заполните актуальную форму.")
