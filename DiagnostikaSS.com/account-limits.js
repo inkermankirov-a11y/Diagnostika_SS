@@ -81,7 +81,7 @@ async function performRefresh(){
   if(r.status===404&&statusEndpoint!=='/account/api/me'){statusEndpoint='/account/api/me';r=await fetch(statusEndpoint,options);}
   status=r.status??(r.ok?200:0);
   if(!r.ok){
-   if(r.status===403){const reason=await r.json().catch(()=>({}));if(/Пробный доступ завершён|Подписка STANDARD завершена|Учебная лицензия HCS завершена/.test(reason.error||'')){expireTrial(/HCS/.test(reason.error||''));return;}}
+   if(r.status===403){const reason=await r.json().catch(()=>({}));if(/Пробный доступ завершён|Подписка STANDARD завершена|(?:Учебная лицензия HCS|Лицензия «Гипнокоучинг») завершена/.test(reason.error||'')){expireTrial(/HCS|Гипнокоучинг/.test(reason.error||''));return;}}
    profile=null;refreshFailures=r.status>=500||r.status===429?refreshFailures+1:0;return;
   }
   profile=await r.json();refreshFailures=0;armTrial();void maybeShowVIP();
