@@ -344,7 +344,21 @@ with tempfile.TemporaryDirectory() as tmp:
         until=info["billing"]["expires"]
         assert info["billing"]["plan"]=="HCS" and info["billing"]["period"]=="six_months"
         assert until==m["add_months"](activated,6) and info["trial"] is None
-        assert info["limits"]==m["DEFAULT"] and info["legal_version"]=="1.1-hcs"
+        assert info["limits"]=={**m["DEFAULT"],"clients":15} and info["legal_version"]=="1.1-hcs"
+        # Simulate a pre-upgrade HCS account with an individual AI limit; migrate once.
+        with db() as conn:
+            old={**info["limits"],"clients":10,"ai_daily":7}
+            conn.execute("UPDATE users SET limits=? WHERE id=?",(json.dumps(old),student))
+            other_before=conn.execute("SELECT limits FROM users WHERE id=?",(uid,)).fetchone()[0]
+            conn.execute("DELETE FROM billing_migrations WHERE name='hcs-client-limit-15-v1'")
+            m["migrate_hcs_client_limit"](conn)
+            assert json.loads(conn.execute("SELECT limits FROM users WHERE id=?",(student,)).fetchone()[0])=={**old,"clients":15}
+            assert conn.execute("SELECT limits FROM users WHERE id=?",(uid,)).fetchone()[0]==other_before
+            custom={**old,"clients":12}
+            conn.execute("UPDATE users SET limits=? WHERE id=?",(json.dumps(custom),student))
+            m["migrate_hcs_client_limit"](conn)
+            assert json.loads(conn.execute("SELECT limits FROM users WHERE id=?",(student,)).fetchone()[0])==custom
+            conn.execute("UPDATE users SET limits=? WHERE id=?",(json.dumps(info["limits"]),student))
         assert call("workspace-auth",token="hcs-test-token")["ok"]
         assert call("admin/invite-detail?id="+hcs["id"])["access_expires"]==until
         before=call("admin/subscriptions")
@@ -419,7 +433,7 @@ with tempfile.TemporaryDirectory() as tmp:
             conn.execute("INSERT OR REPLACE INTO trial_usage VALUES(?,?,?)",(student,"ai",10))
         request={"id":student_sid,"plan":"hcs","period":None,"reason":"","expected_plan":"trial","expected_expires":changed["billing"]["expires"]}
         changed=call("admin/change-plan",request)
-        assert changed["billing"]["plan"]=="HCS" and changed["limits"]==m["DEFAULT"] and changed["trial"] is None
+        assert changed["billing"]["plan"]=="HCS" and changed["limits"]=={**m["DEFAULT"],"clients":15} and changed["trial"] is None
         assert changed["billing"]["expires"]>=m["add_months"](int(time.time())-2,6)
         request={"id":student_sid,"plan":"vip","period":None,"reason":"","expected_plan":"hcs","expected_expires":changed["billing"]["expires"]}
         changed=call("admin/change-plan",request)
