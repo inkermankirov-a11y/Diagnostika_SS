@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert response.status==200 and response.headers["Content-Type"].startswith("text/html")
                 assert 'https://t.me/Evgeniy_Prudnikov' in page and '#register' in page
                 assert ('lang="'+(lang if lang!="invalid" else "ru")+'"') in page
-                assert 'FREE' in page and 'STANDARD' in page and 'VIP' not in page and 'HCS' not in page
+                assert 'FREE' in page and 'STANDARD' in page and 'STANDARD PLUS' in page and 'VIP' not in page and 'HCS' not in page
                 assert '399' in page and '199' in page and ('2 388' in page or '2,388' in page)
                 assert ('5 USD' in page or 'USD 5' in page) and ('30 USD' in page or 'USD 30' in page)
                 assert ('2,50 USD' in page or '2.50 USD' in page) and '50' in page
@@ -284,6 +284,7 @@ with tempfile.TemporaryDirectory() as tmp:
         call("admin/invite",{"hours":24,"access_plan":"standard","email":"paid@example.invalid"},expected=400)
         paid_inv=call("admin/invite",{"hours":24,"access_plan":"standard","email":"paid@example.invalid","period":"year","paid_at":paid_at})
         assert call("admin/invite-detail?id="+paid_inv["id"])["paid_amount"]==2388
+        assert call("admin/invite-detail?id="+paid_inv["id"])["billing_period"]=="year"
         call("admin/invite",{"hours":24,"access_plan":"standard","email":"paid@example.invalid","period":"year","paid_at":paid_at},expected=409)
         assert any(row["public_id"]==paid_inv["id"] for row in call("admin/subscriptions")["pending"])
         with db() as conn:conn.execute("UPDATE subscription_payments SET amount=3588 WHERE invite_id=?",(paid_inv["id"],))
@@ -294,6 +295,10 @@ with tempfile.TemporaryDirectory() as tmp:
             m["activate_plan"](conn,paid_uid,"standard",paid_at,inv)
             user=conn.execute("SELECT * FROM users WHERE id=?",(paid_uid,)).fetchone()
             assert m["billing_summary"](conn,user)["expires"]==m["add_months"](paid_at,12)
+            assert m["billing_summary"](conn,user)["period"]=="year"
+            conn.execute("UPDATE invites SET used_at=?,used_by=? WHERE public_id=?",(paid_at,paid_uid,paid_inv["id"]))
+            assert m["invite_public"](conn,conn.execute("SELECT * FROM invites WHERE public_id=?",(paid_inv["id"],)).fetchone(),paid_at)["current_billing_period"]=="year"
+            conn.execute("UPDATE invites SET used_at=NULL,used_by=NULL WHERE public_id=?",(paid_inv["id"],))
         with db() as conn:
             conn.execute("UPDATE users SET access_plan='trial',trial_policy=1,trial_expires=? WHERE id=?",(now+86400,trial_id))
             legacy=conn.execute("SELECT * FROM users WHERE id=?",(trial_id,)).fetchone()
