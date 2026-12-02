@@ -251,7 +251,7 @@ def subscription_expired(u,now=None):
 def hcs_expired(u,now=None):
     return u["access_plan"]=="hcs" and (not u["subscription_expires"] or u["subscription_expires"]<=(int(time.time()) if now is None else now))
 def require_access(u):
-    if hcs_expired(u):raise Error(403,"Учебная лицензия HCS завершена. Для продления обратитесь к администратору.")
+    if hcs_expired(u):raise Error(403,"Лицензия «Гипнокоучинг» завершена. Для продления обратитесь к администратору.")
     if trial_expired(u):raise Error(403,"Пробный доступ завершён. Оплатите лицензию для продолжения.")
     if subscription_expired(u):raise Error(403,"Подписка STANDARD завершена. Оплатите лицензию для продолжения.")
 def billing_summary(c,u):
@@ -290,7 +290,7 @@ def payment_record(c,actor,target,period,paid_at,request_id,now):
     if not isinstance(request_id,str) or not re.fullmatch(r"[a-f0-9-]{36}",request_id):raise Error(400,"Некорректный идентификатор оплаты")
     paid_at=payment_date(paid_at)
     if target["access_plan"]=="vip":raise Error(409,"VIP не требует оплаты")
-    if target["access_plan"]=="hcs" and not hcs_expired(target,now):raise Error(409,"HCS действует бесплатно до окончания учебного периода")
+    if target["access_plan"]=="hcs" and not hcs_expired(target,now):raise Error(409,"Лицензия «Гипнокоучинг» действует бесплатно до окончания срока доступа")
     prev=c.execute("SELECT * FROM subscription_payments WHERE id=?",(request_id,)).fetchone()
     if prev:
         if prev["user_id"]!=target["id"] or prev["period"]!=period or prev["paid_at"]!=paid_at:raise Error(409,"Идентификатор оплаты уже используется")
@@ -396,7 +396,7 @@ def change_specialist_plan(c,actor,target,plan,expected_plan,expected_expires,pe
         "reason":{"from":"","to":reason.strip()}})
     return expiry
 def renew_hcs(c,actor,target,expected,now):
-    if target["access_plan"]!="hcs":raise Error(409,"Продление доступно только для HCS")
+    if target["access_plan"]!="hcs":raise Error(409,"Продление доступно только для лицензии «Гипнокоучинг»")
     if not target["enabled"]:raise Error(409,"Сначала разблокируйте аккаунт")
     if type(expected) is not int or expected!=target["subscription_expires"]:raise Error(409,"Срок уже изменился. Обновите карточку специалиста")
     end=add_months(max(now,expected),6)
@@ -621,8 +621,8 @@ def create_invite(c,actor,email,hours,comment,plan='standard',period=None,paid_a
         if not email:raise Error(400,"STANDARD должен быть привязан к email")
         if c.execute("SELECT 1 FROM invites WHERE email=? AND access_plan='standard' AND used_at IS NULL",(email,)).fetchone():raise Error(409,"Для этой почты уже есть оплаченный код. Используйте существующую лицензию или перевыпустите срок активации.")
     elif period is not None or paid_at is not None:raise Error(400,"Оплата предусмотрена только для STANDARD")
-    if plan=="hcs" and not email: raise Error(400,"Учебная лицензия HCS должна быть привязана к email")
-    if plan=="hcs" and c.execute("SELECT 1 FROM invites WHERE email=? AND access_plan='hcs' AND used_at IS NULL AND revoked_at IS NULL AND (expires=0 OR expires>?)",(email,now)).fetchone():raise Error(409,"Для этой почты уже есть действующий код HCS")
+    if plan=="hcs" and not email: raise Error(400,"Лицензия «Гипнокоучинг» должна быть привязана к email")
+    if plan=="hcs" and c.execute("SELECT 1 FROM invites WHERE email=? AND access_plan='hcs' AND used_at IS NULL AND revoked_at IS NULL AND (expires=0 OR expires>?)",(email,now)).fetchone():raise Error(409,"Для этой почты уже есть действующий код лицензии «Гипнокоучинг»")
     if plan=="trial" and not email: raise Error(400,"Пробная лицензия должна быть привязана к email")
     if plan=="trial" and c.execute("SELECT 1 FROM invites WHERE email=? AND access_plan='trial' AND used_at IS NOT NULL",(email,)).fetchone():raise Error(409,"Пробный доступ для этой почты уже использован")
     if not isinstance(comment,str) or len(comment)>250: raise Error(400,"Комментарий до 250 символов")
@@ -802,7 +802,7 @@ def send_next_invite():
     if not code:return
     try:
         if row["access_plan"]=="hcs":
-            send_mail(row["email"],"ZABVENYE — учебная лицензия HCS","Ваш лицензионный код: "+code+"\n\nАктивируйте код при регистрации: "+ORIGIN+"/account#register\n\nHCS (HypnoCoaching Student) — бесплатная учебная лицензия на 6 календарных месяцев с момента активации. Для продления обратитесь к администратору: https://t.me/Evgeniy_Prudnikov")
+            send_mail(row["email"],"ZABVENYE — Гипнокоучинг","Ваш лицензионный код: "+code+"\n\nАктивируйте код при регистрации: "+ORIGIN+"/account#register\n\n«Гипнокоучинг» — бесплатная лицензия для участников и выпускников обучения на 6 календарных месяцев с момента активации. Для продления обратитесь к администратору: https://t.me/Evgeniy_Prudnikov")
         else:send_mail(row["email"],"ZABVENYE — лицензия FREE","Ваш лицензионный код: "+code+"\n\nАктивируйте код при регистрации: "+ORIGIN+"/account#register\n\nFREE действует один календарный месяц с момента активации: 5 клиентов, по 4 сессии, 1 запрос и 1 ситуация на клиента, 10 AI-запросов за период.\n\nПоддержка: https://t.me/Evgeniy_Prudnikov")
     except Exception:
         with db() as c:c.execute("UPDATE invite_mail SET attempts=attempts+1,next_try=? WHERE public_id=?",(now+min(86400,60*2**min(10,row["attempts"])),row["public_id"]))
