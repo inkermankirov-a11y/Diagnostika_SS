@@ -1358,7 +1358,7 @@ class Handler(BaseHTTPRequestHandler):
                             where.append("u."+col+op+"?"); args.append(value)
                     clause=" AND ".join(where)
                     total=c.execute("SELECT count(*) FROM users u WHERE "+clause,args).fetchone()[0]
-                    rows=c.execute("SELECT u.* FROM users u JOIN public_ids p ON u.id=p.owner AND p.kind='specialist' WHERE "+clause+" ORDER BY p.number LIMIT 50 OFFSET ?",args+[offset]).fetchall()
+                    rows=c.execute("SELECT u.* FROM users u JOIN public_ids p ON u.id=p.owner AND p.kind='specialist' WHERE "+clause+" ORDER BY u.created DESC,u.rowid DESC LIMIT 50 OFFSET ?",args+[offset]).fetchall()
                     return self.reply(200,{"items":[public(c,x) for x in rows],"total":total})
                 # License records are retained until explicit archival.
                 if path=="/account/api/admin/specialist-licenses":
