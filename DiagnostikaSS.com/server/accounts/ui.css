@@ -120,3 +120,16 @@ body.license-public{display:block;min-height:100vh;margin:0;background:#f3f7fa;c
 .plan-change-form p{grid-column:1/-1;margin:0;font-size:12px}
 .plan-change-form button{grid-column:1/-1;justify-self:start}
 @media(max-width:640px){.plan-change-form{grid-template-columns:minmax(0,1fr)}.plan-change-form button{width:100%}}
+
+
+/* Specialist registry: persistent column arrangement, independent of row sorting. */
+#users .specialist-column-settings{margin:0 0 10px;color:var(--muted);font-size:12px}
+#users .specialist-column-settings summary{cursor:pointer;width:fit-content;color:var(--blue);font-weight:600;padding:5px 0}
+#users .specialist-column-controls{display:flex;flex-wrap:wrap;align-items:center;gap:7px;padding:8px 0}
+#users .specialist-column-item{display:flex;align-items:center;gap:4px;padding:3px 4px 3px 8px;border:1px solid var(--line);border-radius:6px;background:#fff}
+#users .specialist-column-controls button{min-height:28px;padding:3px 8px;font-size:12px}
+#users th[data-column]{cursor:grab;user-select:none;white-space:nowrap;transition:background .12s}
+#users th[data-column]:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+#users th.column-dragging{opacity:.55;cursor:grabbing}
+#users th.column-drop-target{background:#d7e5f5;box-shadow:inset 2px 0 var(--blue)}
+#users .specialist-sort-mark{color:var(--blue);font-weight:700}
