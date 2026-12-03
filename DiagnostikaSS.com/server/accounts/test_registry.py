@@ -25,6 +25,18 @@ with tempfile.TemporaryDirectory() as tmp:
         assert status==expected,(path,status,expected,result)
         return result
     try:
+        # Registry ordering is independent of public ID order and applies before pagination.
+        with db() as c:
+            c.execute("UPDATE users SET created=? WHERE id=?",(100,admin))
+            c.execute("UPDATE users SET created=? WHERE id=?",(200,uid))
+        ordered=call("admin/users")["items"]
+        assert [x["id"] for x in ordered]==[sid,admin_id]
+        assert [x["created"] for x in ordered]==[200,100]
+        assert call("admin/users?q=person%40example.invalid")["items"][0]["id"]==sid
+        assert call("admin/users?offset=1")["items"][0]["id"]==admin_id
+        with db() as c:
+            c.execute("UPDATE users SET created=? WHERE id=?",(int(time.time()),admin))
+            c.execute("UPDATE users SET created=? WHERE id=?",(int(time.time()),uid))
         for lang in ("ru","en","fr","de","it","invalid"):
             with urllib.request.urlopen("http://127.0.0.1:"+str(server.server_port)+"/account/license?lang="+lang,timeout=10) as response:
                 page=response.read().decode()
