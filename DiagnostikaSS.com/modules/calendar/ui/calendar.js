@@ -963,7 +963,26 @@
 
     if(typeof api?.create!=='function')return;
     const item={date,time:timeInput.value||'',clientId:clientIdValue,clientName:c?.name||'',type,title:type,note,plannedSessionSkeleton};
-    if(!api.create(item,{source:'calendar-ui-create'}))return;
+    const created=api.create(item,{source:'calendar-ui-create'});
+    if(!created){
+      window.alert('Не удалось сохранить запись календаря. Попробуйте ещё раз.');
+      return;
+    }
+    if(plannedSessionSkeleton&&c){
+      const planner=window.DiagnostikaCalendarSessionPlanning;
+      try{planner?.refresh?.();}catch(error){console.error('[Diagnostika] session planning failed',error);}
+      const sessionApi=window.DiagnostikaSessions?.moduleAware===true
+        ?window.DiagnostikaSessions:window.DiagnostikaPlatform?.services?.sessions;
+      const linked=(sessionApi?.list?.(c)||[]).find(s=>String(s?.calendarEventId||'')===String(created.id));
+      if(!linked){
+        const rolledBack=api.remove?.(created.id,{source:'calendar-ui-create-rollback'});
+        window.alert(rolledBack
+          ?'Не удалось создать карточку сессии. Проверьте текущий запрос клиента и ограничения тарифа. Запись календаря не сохранена.'
+          :'Не удалось создать карточку сессии или отменить запись календаря. Проверьте календарь перед повторной попыткой.');
+        render();
+        return;
+      }
+    }
     noteInput.value='';
     selected=date;
     const d=new Date(date+'T12:00:00');cursor=new Date(d.getFullYear(),d.getMonth(),1);
