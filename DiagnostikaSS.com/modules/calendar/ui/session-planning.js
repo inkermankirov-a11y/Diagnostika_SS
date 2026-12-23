@@ -143,8 +143,9 @@
   function nextSessionNumber(c,r){
     if(!c||!r)return 1;
     const rows=(sessionsApi()?.list?.(c)||[]).filter(isTherapySessionRecord);
-    const unlinked=events().filter(e=>String(e?.clientId||'')===String(c.id)&&isPlannableEvent(e)&&isSessionEvent(e)&&!sessionForEvent(c,e));
-    return rows.length+unlinked.length+1;
+    // Only persisted session cards consume a session number. An unlinked
+    // calendar event may be a failed planning attempt, not a session.
+    return rows.length+1;
   }
 
   function requestComment(r){return r?.title?`Запрос: ${String(r.title).trim()}`:'';}
